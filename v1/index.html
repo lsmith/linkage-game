@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linkages</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="hud">
+  <div class="brand">Linkages</div>
+  <div id="badges" class="badges"></div>
+  <div class="spacer"></div>
+  <div class="stat" id="streakBox"><span class="flame">✿</span><b id="streak">0</b></div>
+  <div class="xpwrap">
+    <div class="xplabel">lvl&nbsp;<b id="plevel">1</b></div>
+    <div class="xpbar"><i id="xpfill"></i></div>
+  </div>
+  <button id="btnMap" class="ghost">Map</button>
+  <button id="btnPractice" class="ghost">Practice</button>
+  <button id="btnReset" class="ghost round" title="Start over">↺</button>
+</header>
+
+<main>
+  <section id="stagewrap">
+    <svg id="stage" viewBox="0 0 900 560" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#8fc0d8"/>
+          <stop offset="0.42" stop-color="#c3dce4"/>
+          <stop offset="0.74" stop-color="#eee2c8"/>
+          <stop offset="1"    stop-color="#f8e9cd"/>
+        </linearGradient>
+        <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0"   stop-color="#fff6d8" stop-opacity=".95"/>
+          <stop offset="0.4" stop-color="#ffeab4" stop-opacity=".45"/>
+          <stop offset="1"   stop-color="#ffe0a0" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="vig" cx="0.5" cy="0.48" r="0.72">
+          <stop offset="0.5" stop-color="#3a2c1c" stop-opacity="0"/>
+          <stop offset="1"   stop-color="#3a2c1c" stop-opacity=".26"/>
+        </radialGradient>
+
+        <linearGradient id="grass" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0"    stop-color="#a9c47c"/>
+          <stop offset="0.55" stop-color="#93b268"/>
+          <stop offset="1"    stop-color="#6f9451"/>
+        </linearGradient>
+        <linearGradient id="soil" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0"    stop-color="#6d5138"/>
+          <stop offset="0.6"  stop-color="#8a6746"/>
+          <stop offset="1"    stop-color="#a3805a"/>
+        </linearGradient>
+
+        <!-- Rods. The gradient runs across the bar in its own frame, so a bar
+             rotates its shading with it and reads as a turned rod. -->
+        <linearGradient id="oak" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#8f6035"/>
+          <stop offset="0.30" stop-color="#c08c53"/>
+          <stop offset="0.70" stop-color="#efcf9d"/>
+          <stop offset="1"    stop-color="#d9b47e"/>
+        </linearGradient>
+        <linearGradient id="clay" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#7e3a2c"/>
+          <stop offset="0.30" stop-color="#b85f47"/>
+          <stop offset="0.70" stop-color="#e79a7c"/>
+          <stop offset="1"    stop-color="#cd7a5f"/>
+        </linearGradient>
+        <linearGradient id="sage" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#3f5c46"/>
+          <stop offset="0.30" stop-color="#6d8f6b"/>
+          <stop offset="0.70" stop-color="#b3cda6"/>
+          <stop offset="1"    stop-color="#93b489"/>
+        </linearGradient>
+        <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#a98a5c"/>
+          <stop offset="0.30" stop-color="#e0c391"/>
+          <stop offset="0.70" stop-color="#fdf1d6"/>
+          <stop offset="1"    stop-color="#f0dcb4"/>
+        </linearGradient>
+        <linearGradient id="timber" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#6d5334"/>
+          <stop offset="0.30" stop-color="#9a7648"/>
+          <stop offset="0.70" stop-color="#cfae7c"/>
+          <stop offset="1"    stop-color="#b8925f"/>
+        </linearGradient>
+        <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#7d7364"/>
+          <stop offset="0.30" stop-color="#a89c89"/>
+          <stop offset="0.70" stop-color="#ded4c0"/>
+          <stop offset="1"    stop-color="#c2b8a2"/>
+        </linearGradient>
+
+        <radialGradient id="brass" cx="0.34" cy="0.3" r="0.78">
+          <stop offset="0"   stop-color="#fff3cd"/>
+          <stop offset="0.4" stop-color="#e0b45e"/>
+          <stop offset="1"   stop-color="#8d6320"/>
+        </radialGradient>
+        <radialGradient id="lamp" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0"    stop-color="#fffdf2"/>
+          <stop offset="0.28" stop-color="#ffe9a8"/>
+          <stop offset="0.6"  stop-color="#ffbe63" stop-opacity=".55"/>
+          <stop offset="1"    stop-color="#ff9d3c" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="ringlight" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0"   stop-color="#fff0c0" stop-opacity=".55"/>
+          <stop offset="0.5" stop-color="#ffd980" stop-opacity=".22"/>
+          <stop offset="1"   stop-color="#ffcf6a" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="ringdone" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0"   stop-color="#e8ffd6" stop-opacity=".7"/>
+          <stop offset="0.5" stop-color="#a8e37a" stop-opacity=".3"/>
+          <stop offset="1"   stop-color="#8fd05f" stop-opacity="0"/>
+        </radialGradient>
+
+        <filter id="soften" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="0.16"/>
+        </filter>
+        <filter id="haze" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="0.5"/>
+        </filter>
+      </defs>
+
+      <rect id="skyRect" x="-700" y="-500" width="2300" height="1600" fill="url(#sky)"/>
+      <ellipse id="sunOrb" cx="188" cy="82" rx="168" ry="140" fill="url(#sun)"/>
+
+      <g id="world">
+        <g id="lFar"></g>
+        <g id="lGround"></g>
+        <g id="lProps"></g>
+        <g id="lShadow" filter="url(#soften)"></g>
+        <g id="lPath"></g>
+        <g id="lGates"></g>
+        <g id="lLink"></g>
+        <g id="lTool"></g>
+        <g id="lGrab"></g>
+        <g id="lFront"></g>
+      </g>
+
+      <rect id="vigRect" x="-700" y="-500" width="2300" height="1600" fill="url(#vig)" pointer-events="none"/>
+    </svg>
+    <div id="flash"></div>
+    <div id="scrub">
+      <button id="btnPlay" title="space">❚❚</button>
+      <input id="crank" type="range" min="0" max="479" value="0" step="1" aria-label="crank angle">
+      <span id="crankVal">0°</span>
+    </div>
+  </section>
+
+  <aside id="panel">
+    <div class="card head">
+      <div id="tag" class="tag"></div>
+      <h1 id="title">—</h1>
+      <p id="words"></p>
+    </div>
+    <ul id="goals" class="goals"></ul>
+    <div id="predict" class="predict hidden">
+      <span>Will it go all the way round?</span>
+      <button data-a="1">yes</button><button data-a="0">no</button>
+    </div>
+    <div id="skillbar" class="skillbar hidden"></div>
+    <div class="card">
+      <div class="cardlabel">Parts you can change</div>
+      <div id="controls" class="controls"></div>
+      <div id="grabhint" class="grabhint">…or just drag the joints on the workbench</div>
+    </div>
+    <div class="card">
+      <div class="cardlabel">What the numbers say</div>
+      <div id="math" class="math"></div>
+    </div>
+    <div id="quest" class="quest hidden"></div>
+    <div class="row">
+      <button id="btnHint" class="ghost">Hint</button>
+      <button id="btnSkip" class="ghost">Skip</button>
+      <button id="btnNext" class="go hidden">Next</button>
+    </div>
+    <div id="meta" class="meta"></div>
+  </aside>
+</main>
+
+<div id="mapscreen" class="mapscreen hidden">
+  <div class="maptop">
+    <h2>The Valley</h2>
+    <p id="mapnote">Pick where to work next. Places fade in as you get close to them.</p>
+    <button id="mapClose" class="ghost">Close</button>
+  </div>
+  <div class="mapbody"><svg id="mapsvg" viewBox="0 0 1220 800" preserveAspectRatio="xMidYMid meet"></svg></div>
+  <div class="mapfoot">
+    <div class="cardlabel">Skills — they fade if you stop using them</div>
+    <div id="skillshelf" class="skillshelf"></div>
+  </div>
+</div>
+
+<div id="picker" class="modal hidden">
+  <div class="sheet">
+    <h2>Pick something to practise</h2>
+    <div id="pickList"></div>
+    <label class="diff">How hard <input id="pickDiff" type="range" min="1" max="9" value="2"><b id="pickDiffV">2</b></label>
+    <div class="row"><button id="pickGo" class="go">Start</button><button id="pickClose" class="ghost">Back to the story</button></div>
+  </div>
+</div>
+
+<script src="geom.js"></script>
+<script src="levels.js"></script>
+<script src="scene.js"></script>
+<script src="themes.js"></script>
+<script src="skills.js"></script>
+<script src="map.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

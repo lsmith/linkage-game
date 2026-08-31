@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8"><title>Linkages self-check</title>
+<style>body{font:13px ui-monospace,Menlo,monospace;background:#0e1116;color:#e6edf3;padding:20px}
+.p{color:#3fb950}.f{color:#f85149;font-weight:700}h2{font-size:14px;color:#8b98a8;margin:16px 0 6px}</style>
+<h1 id="head">running…</h1><div id="out"></div>
+<script src="geom.js"></script><script src="levels.js"></script>
+<script src="scene.js"></script><script src="themes.js"></script><script src="skills.js"></script>
+<script>
+/* One runnable check per piece of non-trivial logic. Open this file; if the
+   heading is green the geometry and the generators are still honest. */
+var pass = 0, fail = 0, out = document.getElementById('out');
+function group(n) { out.insertAdjacentHTML('beforeend', '<h2>' + n + '</h2>'); }
+function ok(name, cond, detail) {
+  (cond ? pass++ : fail++);
+  out.insertAdjacentHTML('beforeend',
+    '<div class="' + (cond ? 'p' : 'f') + '">' + (cond ? '✓' : '✗') + ' ' + name +
+    (detail === undefined ? '' : '  <span style="color:#8b98a8">' + detail + '</span>') + '</div>');
+}
+var G = Geom, V = G.V, R2D = 180 / Math.PI;
+
+group('closed-form geometry');
+(function () {
+  var c = G.circleCircle(V(0, 0), 5, V(6, 0), 5, 1);
+  ok('circle-circle meets where it should', Math.abs(c.x - 3) < 1e-9 && Math.abs(Math.abs(c.y) - 4) < 1e-9, c.x.toFixed(3) + ',' + c.y.toFixed(3));
+  ok('circles too far apart give null', G.circleCircle(V(0, 0), 1, V(9, 0), 1, 1) === null);
+  ok('tangent circles still assemble', G.circleCircle(V(0, 0), 4, V(10, 0), 6, 1) !== null);
+})();
+
+group('four-bar');
+(function () {
+  var m = { A: V(0, 0), D: V(10, 0), a: 3, b: 9, c: 8, branch: 1 };
+  var sw = G.sweep(m, 720);
+  ok('crank-rocker turns all the way', sw.full);
+  ok('Grashof names it a crank rocker', G.grashof(m).type === 'crank rocker');
+  var jump = 0;
+  for (var i = 0; i < 720; i++) {
+    var p = sw.poses[i], q = sw.poses[(i + 1) % 720];
+    if (p && q) jump = Math.max(jump, G.dist(p.C, q.C));
+  }
+  ok('branch never teleports', jump < 0.1, 'max step ' + jump.toFixed(4));
+  var nm = { A: V(0, 0), D: V(10, 0), a: 7, b: 5, c: 6, branch: 1 };
+  ok('non-Grashof only rocks', !G.sweep(nm, 720).full);
+  ok('Grashof names it a triple rocker', G.grashof(nm).type === 'triple rocker');
+})();
+
+group('parallelogram — the one that breaks with a fixed branch');
+(function () {
+  var m = { A: V(0, 0), D: V(10, 0), a: 4, b: 10, c: 4, branch: 1 };
+  var sw = G.sweep(m, 720), worst = 0, gaps = 0;
+  for (var i = 0; i < 720; i++) {
+    if (!sw.poses[i]) { gaps++; continue; }
+    worst = Math.max(worst, Math.abs(G.wrap(G.couplerAngle(sw.poses[i]))) * R2D);
+  }
+  ok('assembles at every crank angle', gaps === 0);
+  ok('coupler stays level through a full turn', worst < 1e-6, worst.toExponential(1) + '°');
+  var ma = G.advantageAt(sw, 120);
+  ok('mechanical advantage is exactly 1', Math.abs(ma - 1) < 1e-3, ma.toFixed(4));
+})();
+
+group('force');
+(function () {
+  var m = { A: V(0, 0), D: V(10, 0), a: 3, b: 9, c: 8, branch: 1 };
+  var sw = G.sweep(m, 720), best = 0, bi = 0;
+  for (var i = 0; i < 720; i++) {
+    var a = G.advantageAt(sw, i);
+    if (a !== null && isFinite(a) && a > best) { best = a; bi = i; }
+  }
+  ok('advantage peaks at a dead point', best > 50 && G.toggleDeviation(sw.poses[bi]) * R2D < 1,
+    'MA ' + best.toFixed(0) + ' at ' + (G.toggleDeviation(sw.poses[bi]) * R2D).toFixed(2) + '° off collinear');
+})();
+
+group('slider-crank');
+(function () {
+  var m = { kind: 'slider', A: V(0, 0), a: 3, b: 9, e: 0, P0: V(0, 0), U: V(1, 0), branch: 1 };
+  var sw = G.sweep(m, 720), lo = 1e9, hi = -1e9;
+  for (var i = 0; i < 720; i++) if (sw.poses[i]) { lo = Math.min(lo, sw.poses[i].t); hi = Math.max(hi, sw.poses[i].t); }
+  ok('in-line stroke is exactly 2 x crank', Math.abs((hi - lo) - 6) < 1e-6, (hi - lo).toFixed(6));
+  var m2 = { kind: 'slider', A: V(0, 2), a: 3, b: 9, e: 0, P0: V(0, 0), U: V(1, 0), branch: 1 };
+  var sw2 = G.sweep(m2, 720), lo2 = 1e9, hi2 = -1e9;
+  for (i = 0; i < 720; i++) if (sw2.poses[i]) { lo2 = Math.min(lo2, sw2.poses[i].t); hi2 = Math.max(hi2, sw2.poses[i].t); }
+  ok('offset stroke is longer than 2 x crank', hi2 - lo2 > 6.0001, (hi2 - lo2).toFixed(4));
+})();
+
+group('every generated level is solvable and not already solved');
+(function () {
+  var n = 0, bad = [], t0 = performance.now();
+  Levels.CONCEPTS.forEach(function (c) {
+    if (c.key === 'chain') return;
+    for (var d = 1; d <= 9; d++) for (var s = 0; s < 6; s++) {
+      n++;
+      var L = Levels.make(c.key, d, s * 7919 + d * 31 + c.key.length, ['grashof', 'trans', 'toggle']);
+      var pre = Levels.evaluate(L, Levels.sweepOf(L, 480)).solved;
+      for (var k in L.solution) if (L.solution.hasOwnProperty(k)) Levels.setp(L, k, L.solution[k]);
+      var r = Levels.evaluate(L, Levels.sweepOf(L, 480));
+      if (!r.solved) bad.push(c.key + ' d' + d + ' unsolvable');
+      else if (pre) bad.push(c.key + ' d' + d + ' starts solved');
+    }
+  });
+  ok('recorded solution always clears the goals', !bad.filter(function (x) { return /unsolvable/.test(x); }).length,
+    bad.filter(function (x) { return /unsolvable/.test(x); }).slice(0, 3).join('; '));
+  ok('levels do not start solved', bad.filter(function (x) { return /starts/.test(x); }).length < n * 0.02,
+    bad.filter(function (x) { return /starts/.test(x); }).length + ' of ' + n);
+  ok('generation is fast enough to feel instant', (performance.now() - t0) / n < 25,
+    ((performance.now() - t0) / n).toFixed(1) + ' ms per level incl. two full sweeps');
+})();
+
+group('the loose chain');
+(function () {
+  var L = Levels.make('chain', 1, 1, []);
+  var hits = 0, T = 400;
+  for (var i = 0; i < T; i++) {
+    L.mech.sag = Math.PI / 3 + (Math.random() - 0.5) * 3.6;
+    if (Levels.evaluate(L, Levels.sweepOf(L, 240)).goals[0].ok) hits++;
+  }
+  var p = hits / T;
+  ok('two loose links rarely repeat', Math.pow(p, 3) < 0.10, 'three in a row: ' + (Math.pow(p, 3) * 100).toFixed(1) + '%');
+  L.kind = 'fourbar'; L.mech = L.closed.mech; L.cp = L.closed.cp;
+  ok('closing the loop lands the ring every time', Levels.evaluate(L, Levels.sweepOf(L, 480)).solved);
+})();
+
+group('the valley');
+(function () {
+  var reach = { workshop: 1 }, changed = true, i;
+  while (changed) {
+    changed = false;
+    Themes.LIST.forEach(function (t) {
+      if (reach[t.key]) return;
+      for (i = 0; i < t.from.length; i++) if (reach[t.from[i]]) { reach[t.key] = 1; changed = true; return; }
+    });
+  }
+  var unreachable = Themes.LIST.filter(function (t) { return !reach[t.key]; }).map(function (t) { return t.key; });
+  ok('every place can be walked to from the first', !unreachable.length, unreachable.join(', '));
+
+  var selfdep = Themes.LIST.filter(function (t) { return t.from.indexOf(t.key) >= 0; });
+  ok('no place is its own prerequisite', !selfdep.length);
+
+  var missing = [];
+  Themes.LIST.forEach(function (t) {
+    t.concepts.forEach(function (c, n) {
+      var seen = 0;
+      for (var k = 0; k < n; k++) if (t.concepts[k] === c) seen++;
+      if (!Themes.framing(t, c, seen)) missing.push(t.key + '/' + c);
+    });
+  });
+  ok('every challenge has its own real-world framing', !missing.length, missing.join(', '));
+
+  var noProp = Themes.LIST.filter(function (t) { return !Themes.PROPS[t.key]; }).map(function (t) { return t.key; });
+  ok('every place has a backdrop', !noProp.length, noProp.join(', '));
+
+  var badConcept = [];
+  Themes.LIST.forEach(function (t) {
+    t.concepts.forEach(function (c) { if (!Levels.conceptAt(c)) badConcept.push(t.key + '/' + c); });
+  });
+  ok('every framing names a mechanism that exists', !badConcept.length, badConcept.join(', '));
+})();
+
+group('skills fade');
+(function () {
+  var DAY = 86400000, st = {};
+  Skills.attach(st);
+  var now = Date.now(), t = now, spans = [];
+  for (var i = 0; i < 5; i++) {
+    Skills.record('parallel', 3, false, t);
+    var k = st.skills.parallel;
+    spans.push(k.stab * Math.log(100 / Skills.ACTIVE));
+    t += spans[i] * DAY * 0.8;
+  }
+  var rising = true;
+  for (i = 1; i < spans.length; i++) if (spans[i] <= spans[i - 1]) rising = false;
+  ok('spaced practice keeps stretching the interval', rising,
+    spans.map(function (s) { return s.toFixed(1) + 'd'; }).join(' → '));
+  ok('one lesson does not last a week', spans[0] < 3, spans[0].toFixed(1) + ' days');
+
+  var st2 = {};
+  Skills.attach(st2);
+  var t2 = Date.now();
+  for (i = 0; i < 5; i++) { Skills.record('parallel', 3, true, t2); t2 += DAY; }
+  var leaned = st2.skills.parallel.stab;
+  Skills.attach(st);
+  ok('leaning on the shortcut barely maintains it', leaned < spans[4] / 2,
+    'stamped: ' + leaned.toFixed(1) + 'd vs built: ' + (spans[4] / Math.log(100 / Skills.ACTIVE)).toFixed(1) + 'd');
+
+  var st3 = {};
+  Skills.attach(st3);
+  Skills.record('parallel', 3, false, now);
+  ok('a skill left alone is lost', Skills.strength('parallel', now + 20 * DAY) < Skills.ACTIVE,
+    Skills.strength('parallel', now + 20 * DAY).toFixed(0) + ' after 20 days');
+  Skills.attach(st);
+})();
+
+group('stamping a pattern down');
+(function () {
+  var st = {};
+  Skills.attach(st);
+  var L = Levels.make('parallel', 3, 4242, []);
+  Skills.DEFS.parallel.apply(L);
+  var d = Geom.dist(L.mech.A, L.mech.D);
+  ok('Parallelogram really makes a = c and b = d',
+    Math.abs(L.mech.a - L.mech.c) < 0.11 && Math.abs(L.mech.b - d) < 0.11,
+    '|a-c| ' + Math.abs(L.mech.a - L.mech.c).toFixed(2) + '  |b-d| ' + Math.abs(L.mech.b - d).toFixed(2));
+
+  var Ls = Levels.make('slider', 3, 77, []);
+  Skills.DEFS.slider.apply(Ls);
+  ok('In-line Slider zeroes the offset', Math.abs(Ls.mech.A.y - Ls.mech.e) < 0.11,
+    'offset ' + Math.abs(Ls.mech.A.y - Ls.mech.e).toFixed(2));
+
+  var Lg = Levels.make('grashof', 4, 991, []);
+  Skills.DEFS.grashof.apply(Lg);
+  ok('Crank-Rocker gets the driven bar all the way round', Levels.sweepOf(Lg, 360).full);
+
+  var Lw = Levels.make('wrist', 3, 313, []);
+  Skills.DEFS.wrist.apply(Lw);
+  var swept = Levels.evaluate(Lw, Levels.sweepOf(Lw, 360));
+  ok('Level Wrist holds the hand flat', swept.stats.tilt < 0.6, swept.stats.tilt.toFixed(2) + '°');
+})();
+
+var h = document.getElementById('head');
+h.textContent = fail ? fail + ' FAILED, ' + pass + ' passed' : 'all ' + pass + ' checks pass';
+h.style.color = fail ? '#f85149' : '#3fb950';
+</script>

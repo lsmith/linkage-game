@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linkages</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;1,400&display=swap">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+
+<header id="hud">
+  <div class="brand">Linkages</div>
+  <div id="badges" class="badges"></div>
+  <div class="spacer"></div>
+  <div class="stat" id="streakBox"><span class="flame">✿</span><b id="streak">0</b></div>
+  <div class="xpwrap">
+    <div class="xplabel">lvl&nbsp;<b id="plevel">1</b></div>
+    <div class="xpbar"><i id="xpfill"></i></div>
+  </div>
+  <button id="btnBook" class="ghost">Handbook</button>
+  <button id="btnMap" class="ghost">Map</button>
+  <button id="btnPractice" class="ghost">Practice</button>
+  <button id="btnReset" class="ghost round" title="Start over">↺</button>
+</header>
+
+<main>
+  <section id="stagewrap">
+    <div id="stage"><div id="sky"></div><div id="sun"></div><div id="vig"></div></div>
+    <div id="labels"></div>
+    <div id="flash"></div>
+    <div id="modehint" class="modehint"></div>
+    <div id="scrub">
+      <button id="btnRun" class="go">Run it</button>
+      <input id="crank" type="range" min="0" max="479" value="0" step="1" aria-label="crank angle">
+      <span id="crankVal">0°</span>
+      <div id="testbar" class="testbar hidden"><i id="testfill"></i></div>
+    </div>
+  </section>
+
+  <aside id="panel">
+    <div class="card head">
+      <div id="tag" class="tag"></div>
+      <h1 id="title">—</h1>
+      <p id="words"></p>
+    </div>
+    <div id="debrief" class="card debrief hidden"></div>
+    <ul id="goals" class="goals"></ul>
+    <div id="predict" class="predict hidden">
+      <span>Will it go all the way round?</span>
+      <button data-a="1">yes</button><button data-a="0">no</button>
+    </div>
+    <div id="skillbar" class="skillbar hidden"></div>
+    <div class="card">
+      <div class="cardlabel">Parts you can change</div>
+      <div id="controls" class="controls"></div>
+      <div id="grabhint" class="grabhint">…or just drag the joints on the workbench</div>
+    </div>
+    <div class="card">
+      <div class="cardlabel">What the numbers say</div>
+      <div id="math" class="math"></div>
+    </div>
+    <div id="quest" class="quest hidden"></div>
+    <div class="row">
+      <button id="btnHint" class="ghost">Hint</button>
+      <button id="btnReplay" class="ghost">Replay</button>
+      <button id="btnSkip" class="ghost">Skip</button>
+      <button id="btnNext" class="go hidden">Next</button>
+    </div>
+    <div id="meta" class="meta"></div>
+  </aside>
+</main>
+
+<div id="mapscreen" class="mapscreen hidden">
+  <div class="maptop">
+    <h2>The Valley</h2>
+    <p id="mapnote">Pick where to work next. Places fade in as you get close to them.</p>
+    <button id="mapClose" class="ghost">Close</button>
+  </div>
+  <div class="mapbody"><svg id="mapsvg" viewBox="0 0 1220 800" preserveAspectRatio="xMidYMid meet"></svg></div>
+  <div class="mapfoot">
+    <div class="cardlabel">Skills — they fade if you stop using them</div>
+    <div id="skillshelf" class="skillshelf"></div>
+  </div>
+</div>
+
+<div id="intro" class="introwrap hidden"></div>
+
+<div id="book" class="book hidden">
+  <div class="booktop">
+    <h2>Machinist's Handbook</h2>
+    <p>Everything you have met on the bench, written down.</p>
+    <button id="bookClose" class="ghost">Close</button>
+  </div>
+  <div class="bookbody">
+    <div id="booklist" class="booklist"></div>
+    <div id="bookpane" class="bookpane"></div>
+  </div>
+</div>
+
+<div id="picker" class="modal hidden">
+  <div class="sheet">
+    <h2>Pick something to practise</h2>
+    <div id="pickList"></div>
+    <label class="diff">How hard <input id="pickDiff" type="range" min="1" max="9" value="2"><b id="pickDiffV">2</b></label>
+    <div class="row"><button id="pickGo" class="go">Start</button><button id="pickClose" class="ghost">Back to the story</button></div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

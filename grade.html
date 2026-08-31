@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linkages — grade prototype</title>
+<style>
+  html,body{margin:0;height:100%;background:#1b1712;overflow:hidden;
+    font:13px/1.4 ui-sans-serif,system-ui,sans-serif;color:#f0e4cf}
+  #stage{position:absolute;inset:0}
+  #knobs{position:absolute;top:12px;right:12px;width:250px;padding:14px 16px;
+    background:rgba(28,23,17,.82);backdrop-filter:blur(6px);border-radius:12px;
+    box-shadow:0 8px 30px rgba(0,0,0,.45)}
+  #knobs h2{margin:0 0 10px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;
+    color:#c9b48c;font-weight:700}
+  label{display:flex;align-items:center;gap:8px;margin:7px 0}
+  label span{flex:1;color:#d8c8a8}
+  label b{width:44px;text-align:right;font-variant-numeric:tabular-nums;color:#f7e9cb}
+  input[type=range]{width:104px}
+  input[type=color]{width:44px;height:22px;padding:0;border:0;background:none}
+  .row{display:flex;gap:8px;margin-top:12px}
+  button{flex:1;padding:6px 8px;border:0;border-radius:7px;background:#4a3c2b;
+    color:#f0e4cf;font:inherit;font-weight:700;cursor:pointer}
+  button:hover{background:#5c4a34}
+  pre{margin:10px 0 0;padding:8px;background:#120f0b;border-radius:7px;
+    font-size:11px;color:#a8c98a;white-space:pre-wrap}
+  kbd{background:#3a2f22;border-radius:4px;padding:1px 5px}
+  #hint{position:absolute;left:14px;bottom:12px;color:#b9a888}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="knobs"></div>
+<div id="hint">hold <kbd>space</kbd> to see it ungraded</div>
+<script type="module" src="/src/render/grade.demo.ts"></script>
+</body>
+</html>
