@@ -1,19 +1,11 @@
-/* handbook.ts - the words.
-
-   Stage 1's bet is the opposite of v1's: naming things is what makes them
-   learnable. Every part gets a name the moment it first appears, every win
-   gets explained with the player's own numbers, and everything encountered
-   lands in a codex.
-
-   This module is content plus the arithmetic that fills the blanks. It knows
-   nothing about the DOM - `src/ui/cards.ts` renders it. */
+/* handbook.ts - the words: part names, codex entries, debrief copy, and the
+   arithmetic that fills their blanks. DOM-free; `src/ui/cards.ts` renders it. */
 
 import * as G from './geom';
 import type { Level, Pose, Result } from './levels';
 
 const R2D = 180 / Math.PI;
 
-/** everything a card or entry needs to quote real numbers back at the player */
 export interface Ctx { L: Level; sw: G.Sweep<Pose>; res: Result; i: number; }
 
 const n1 = (v: number) => v.toFixed(1);
@@ -25,11 +17,8 @@ const deg = (v: number) => Math.round(v) + '°';
 export interface Part {
   key: string;
   name: string;
-  /** the one-time introduction card, ~5 seconds of reading */
   intro: string;
-  /** what the hover label says under the name */
   hover: string;
-  /** handbook entry this part opens */
   book: string;
 }
 
@@ -88,7 +77,6 @@ export interface Entry {
   real: string;
   /** where this shows up on a robot */
   frc: string;
-  /** the same quantity, read off the machine on screen */
   live?: (c: Ctx) => string | null;
 }
 
@@ -246,11 +234,7 @@ export function entry(key: string): Entry | null {
   return null;
 }
 
-/* ---------------- the debrief ----------------
-   The point of Inspect: not "well done", but the sentence that explains why
-   this configuration works, with the numbers the player actually chose in it.
-   A generic congratulation teaches nothing; "38 + 61 <= 45 + 58" teaches the
-   rule and proves it in the same breath. */
+/* ---------------- the debrief ---------------- */
 
 export interface Debrief { head: string; lines: string[]; book: string[]; }
 
@@ -366,13 +350,14 @@ export function debrief(c: Ctx): Debrief {
   return { head, lines, book };
 }
 
-/** which handbook entries this level puts in front of the player */
 export function entriesFor(L: Level): string[] {
   const out: string[] = ['pin'];
-  if (L.kind === 'fourbar') out.push('fourbar', 'coupler', 'ground', 'crank', 'rocker');
-  if (L.kind === 'crank' || L.kind === 'chain') out.push('crank', 'ground');
-  if (L.kind === 'slider') out.push('slider', 'crank', 'coupler');
-  if (L.cp) out.push('couplercurve');
+  const kind = L.build ? L.build.kind : L.kind;
+  const carrier = !!L.cp || !!(L.build && L.build.need.indexOf('carrier') >= 0);
+  if (kind === 'fourbar') out.push('fourbar', 'coupler', 'ground', 'crank', 'rocker');
+  if (kind === 'crank' || kind === 'chain') out.push('crank', 'ground');
+  if (kind === 'slider') out.push('slider', 'crank', 'coupler');
+  if (carrier) out.push('couplercurve');
   if (L.wrist) out.push('wrist');
   L.math.forEach((k) => { if (entry(k)) out.push(k); });
   if (L.concept === 'parallel') out.push('parallel');

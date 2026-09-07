@@ -168,6 +168,26 @@ input[type=range]:active::-webkit-slider-thumb{cursor:grabbing}
 .ctl input{width:100%}
 .ctl.hinted label b{color:#a9761b}
 .ctl .tick{font-size:12px;font-weight:700;color:#a9761b;margin-top:1px}
+/* The tray: what is left to build with. A part greys out until whatever it
+   hangs off is mounted, because the machine is built outward from the power. */
+.tray{display:flex;flex-wrap:wrap;gap:8px}
+.traypart{display:flex;align-items:center;gap:8px;padding:7px 11px 7px 8px;
+  border:1.5px solid var(--edge);border-radius:11px;background:var(--paper-2);
+  font:inherit;font-weight:700;font-size:13.5px;color:var(--ink);cursor:pointer}
+.traypart .chip{width:15px;height:15px;border-radius:5px;flex:none;
+  box-shadow:inset 0 -2px 0 rgba(0,0,0,.16)}
+.traypart small{font-weight:700;color:var(--ink-3);margin-left:2px}
+.traypart:hover{border-color:var(--ink-3)}
+.traypart.armed{border-color:#b1811f;box-shadow:0 0 0 3px rgba(177,129,31,.22)}
+.traypart:disabled{opacity:.4;cursor:default}
+.tray .empty{font-size:12.5px;font-style:italic;color:var(--ink-3)}
+.partgroup{display:flex;flex-direction:column;gap:9px}
+.partgroup>.ph{display:flex;align-items:center;gap:7px;font-weight:800;font-size:12px;
+  letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.partgroup>.ph .chip{width:11px;height:11px;border-radius:4px;flex:none}
+.partgroup>.ph button{margin-left:auto;border:0;background:none;font:inherit;
+  font-size:11.5px;font-weight:800;letter-spacing:.04em;color:var(--ink-3);cursor:pointer}
+.partgroup>.ph button:hover{color:#c25a45}
 .grabhint{margin-top:11px;font-size:12.5px;font-style:italic;color:var(--ink-3)}
 
 .math{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--ink-2)}

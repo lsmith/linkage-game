@@ -12,7 +12,7 @@ describe('every generated level is solvable and not already solved', () => {
       n++;
       const L = LV.make(c.key, d, s * 7919 + d * 31 + c.key.length, ['grashof', 'trans', 'toggle']);
       const pre = LV.evaluate(L, LV.sweepOf(L, 480)).solved;
-      for (const k in L.solution) LV.setp(L, k, L.solution[k]);
+      LV.restoreSolution(L);
       const r = LV.evaluate(L, LV.sweepOf(L, 480));
       if (!r.solved) bad.push(c.key + ' d' + d + ' unsolvable');
       else if (pre) bad.push(c.key + ' d' + d + ' starts solved');
@@ -58,7 +58,7 @@ describe('mechanical advantage', () => {
   it('is read off the sweep, not the closed form', () => {
     /* guards the numeric derivative: a parallelogram is 1:1 everywhere */
     const L = LV.make('parallel', 1, 4242, []);
-    for (const k in L.solution) LV.setp(L, k, L.solution[k]);
+    LV.restoreSolution(L);
     const sw = LV.sweepOf(L, 480);
     const a = G.advantageAt(sw, 90)!;
     expect(Math.abs(a - 1)).toBeLessThan(0.02);

@@ -1,12 +1,7 @@
-/* map.ts — the valley you are working your way along.
+/* map.ts — the valley you are working your way along. DOM SVG.
 
-   Fog of war has three states, not two. A place you can go to is drawn in full
-   colour with its name. One step beyond that is a shape on the horizon: you
-   can see there is something there, not what. Two steps is a rumour. Anything
-   further is not on the map at all.
-
-   Still DOM SVG, and still deliberately plain: Stage 5 replaces it with a
-   painted terrain map where the geography is mechanically meaningful. */
+   TODO(stage 5): replaced by a painted terrain map whose geography is
+   mechanically meaningful. */
 
 import { el, clear, icon } from './icons';
 import * as Themes from '../themes';
@@ -30,7 +25,6 @@ function terrain(layer: Element, seed: number): void {
   const rng = mkrng(seed >>> 0);
   let i: number;
   el('rect', { x: -300, y: -240, width: VW + 600, height: VH + 480, fill: '#e9dcbc' }, layer);
-  /* soft land masses under the path, painterly rather than mapped */
   const greens = ['#cfd9a8', '#c2cf99', '#b6c78d', '#d8e0b4'];
   for (i = 0; i < 16; i++) {
     const cx = rng() * VW, cy = 120 + rng() * (VH - 200);
@@ -95,7 +89,6 @@ function node(layer: Element, t: Theme, state: Save, onPick: Pick): void {
   ic.setAttribute('class', 'mapicon');
   g.appendChild(ic);
 
-  /* one bead per challenge in the place */
   for (let i = 0; i < total; i++) {
     const a = -Math.PI / 2 + (i - (total - 1) / 2) * 0.42;
     el('circle', { cx: n2(x + Math.cos(a) * (R + 15)), cy: n2(y + Math.sin(a) * (R + 15)),
@@ -115,8 +108,6 @@ function node(layer: Element, t: Theme, state: Save, onPick: Pick): void {
   const hit = el('circle', { cx: x, cy: y, r: R + 10, fill: 'transparent', class: 'maphit' }, g);
   hit.addEventListener('click', () => onPick(t.key));
 
-  /* A place you have finished keeps a small challenge hanging off it - the
-     detour you take when you want to prove something rather than learn it. */
   if (complete) sideQuest(layer, t, x + R + 34, y - R - 6, onPick);
 }
 
@@ -144,7 +135,7 @@ function link(layer: Element, a: Theme, b: Theme, state: Save): void {
     'stroke-linecap': 'round', 'stroke-dasharray': '2 17', opacity: v * 0.95 }, layer);
 }
 
-/* ---------- the shelf of things you can still do ---------- */
+/* ---------- the skill shelf ---------- */
 export function shelf(host: HTMLElement): void {
   host.innerHTML = '';
   let any = false;
@@ -191,8 +182,6 @@ export function show(state: Save, onPick: Pick): void {
     t.from.forEach((f) => { const from = Themes.byKey(f); if (from) link(paths, from, t, state); });
   });
   Themes.LIST.forEach((t) => node(nodes, t, state, onPick));
-  /* Frame what is actually revealed. Early on that is three places in a
-     corner; by the end it is the whole valley. */
   const xs: number[] = [], ys: number[] = [], done = state.done || {};
   Themes.LIST.forEach((th) => {
     const d = Themes.distance(th, done);

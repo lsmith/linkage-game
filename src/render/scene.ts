@@ -1,16 +1,4 @@
-/* scene.ts — the diorama. Every drawing primitive lives here; nothing in this
-   file knows what a linkage is.
-
-   v1 drew the whole scene as SVG nodes rebuilt each frame. This is the pixi
-   port: one Container per depth layer, each holding a persistent Graphics for
-   vector work plus a pool of sprites. Bars are three-slice sprites — two
-   painted caps and a tileable shaft stretched to length — so a link of any
-   length is one texture, and Stage 6 swaps the texture rather than the code.
-
-   The 3D read still comes from three cheap tricks, not a renderer: shading
-   runs across the bar and turns with it, everything casts a soft skewed shadow
-   onto the ground plane, and the scene recedes through depth layers with
-   falling contrast. */
+/* scene.ts — the diorama: every drawing primitive in the game. */
 
 import { Application, Assets, Container, Graphics, GraphicsPath, NineSliceSprite, Sprite, Texture } from 'pixi.js';
 import type { Vec } from '../geom';
@@ -19,9 +7,9 @@ import { mkrng } from '../levels';
 import type { Painter, Palette } from '../themes';
 
 /* ---------- the sun, and what it does to everything ---------- */
-export const SUN = { x: -0.55, y: 1 };   /* direction light arrives from */
-const SKEW = 0.30;                       /* how far a shadow leans per unit of height */
-const FLAT = 0.015;                      /* how much height survives on the ground plane */
+export const SUN = { x: -0.55, y: 1 };
+const SKEW = 0.30;
+const FLAT = 0.015;
 
 export function proj(p: Vec, gy: number): Vec {
   const h = p.y - gy;
@@ -29,10 +17,9 @@ export function proj(p: Vec, gy: number): Vec {
 }
 export function shade(h: number): number { return Math.max(0.10, 0.34 - h * 0.010); }
 
-/* ---------- sprite dimensions come from the textures, never from here ------ */
-/* The nine-slice cap is the painted end of the rod; everything between the two
-   caps tiles. Recorded in assets/prompts.md so a regenerated bar still fits. */
-const BAR_CAP_FRACTION = 0.125;          /* of the texture width */
+/* ---------- sprite dimensions ---------- */
+/* see assets/prompts.md - a regenerated bar has to keep these proportions */
+const BAR_CAP_FRACTION = 0.125;
 let TEX: { bar: Texture; pin: Texture };
 
 export async function loadArt(base = './art/'): Promise<void> {
@@ -44,9 +31,6 @@ export async function loadArt(base = './art/'): Promise<void> {
 }
 
 /* ---------- layers ---------- */
-/* Within a layer the Graphics renders behind that layer's sprites, which is
-   the order the scene wants anyway: posts and rails behind bars, trails behind
-   ghosts. Both are pooled — nothing is allocated per frame after warm-up. */
 export class Layer {
   readonly view = new Container();
   readonly g = new Graphics();
@@ -60,9 +44,6 @@ export class Layer {
     for (let i = 0; i < this.used; i++) this.pool[i].obj.visible = false;
     this.used = 0;
   }
-  /** Next pooled slot, growing the pool on demand. `kind` matters: the draw
-      order changes between levels, and a bar handed back where a pin was is a
-      silent nonsense rather than a crash. */
   take(kind: string, make: () => Container): Container {
     let slot = this.pool[this.used];
     if (!slot) {
@@ -111,7 +92,6 @@ export function size(): { w: number; h: number } {
   return { w: app.screen.width, h: app.screen.height };
 }
 
-/** world -> screen. y is up in world coordinates and down on screen. */
 export function setCamera(s: number, tx: number, ty: number): void {
   world.position.set(tx, ty);
   world.scale.set(s, -s);
@@ -123,44 +103,27 @@ export function screenToWorld(clientX: number, clientY: number): Vec {
     y: (clientY - r.top - world.position.y) / world.scale.y,
   };
 }
-/** world -> CSS pixels inside the host element, for DOM labels over the canvas */
 export function worldToScreen(p: Vec): Vec {
   return {
     x: p.x * world.scale.x + world.position.x,
     y: p.y * world.scale.y + world.position.y,
   };
 }
-/** the scenery layers ride on the ground plane, wherever that ended up */
 export function setGroundLine(gy: number): void {
   (['far', 'ground', 'props', 'front'] as LayerName[]).forEach((n) => { layers[n].view.y = gy; });
 }
-/** a few units of drift on the far hills, so the diorama has some depth to it */
 export function setParallax(dx: number, dy: number): void {
   layers.far.view.x = dx;
   layers.far.view.pivot.y = dy;
 }
 
 /* ---------- bars ---------- */
-/* The container's y scale is negative on purpose: it cancels the world
-   container's y flip, so inside the box it is ordinary screen space — x along
-   the bar towards Q, y down. Rotating by -a in the flipped frame instead puts
-   the far end at the reflection of Q about the horizontal through P, which is
-   how every bar came to be drawn mirrored for two stages.
-
-   That decision lives in `frameBar` alone so it can be checked: box-local
-   (len·H/w, 0) must land exactly on Q, and box-local -y must point at the sky.
-   `test/render.test.ts` asserts both against the solver's own answer, through
-   real pixi transforms. A placement nothing compares against is the bug. */
 export function frameBar(box: Container, P: Vec, Q: Vec, w: number, texH: number): void {
   box.position.set(P.x, P.y);
   box.rotation = Math.atan2(Q.y - P.y, Q.x - P.x);
   box.scale.set(w / texH, -w / texH);
 }
 
-/* A rod: the three-slice sprite in the frame above, flipped so its lit face
-   keeps pointing at the sky however the bar swings. The sprite lives in
-   texture pixels inside a scaled container — sizing it in world units instead
-   would collapse the painted caps on any short link. */
 export function rod(layer: Layer, P: Vec, Q: Vec, w: number, tint: number,
                     opt?: { ghost?: boolean; alpha?: number }): void {
   const dx = Q.x - P.x, dy = Q.y - P.y, len = Math.hypot(dx, dy);
@@ -177,7 +140,7 @@ export function rod(layer: Layer, P: Vec, Q: Vec, w: number, tint: number,
     return c;
   });
   const spr = box.children[0] as NineSliceSprite;
-  const px = H / w;                      /* world units -> texture pixels */
+  const px = H / w;
   frameBar(box, P, Q, w, H);
   spr.x = -H / 2;
   spr.width = len * px + H;
@@ -201,7 +164,7 @@ export function pin(layer: Layer, p: Vec, r: number): void {
   spr.anchor.set(0.5);
   spr.position.set(p.x, p.y);
   spr.scale.set(r * 2 / TEX.pin.width);
-  spr.scale.y *= -1;                     /* undo the world flip: light stays top-left */
+  spr.scale.y *= -1;
   spr.alpha = 1;
 }
 
@@ -251,8 +214,14 @@ export function holdZone(layer: Layer, z: { x: number; y: number; r: number }, d
   dashedCircle(g, z.x, z.y, z.r, done ? 0x5f9e4a : 0xb98a2e, 0.16, 14);
 }
 
-/** A dashed polyline, for the boundaries that are rules rather than walls -
-    a solid outline round the frame perimeter reads as a physical box. */
+export function crate(layer: Layer, p: Vec, r: number, carried: boolean): void {
+  const g = layer.g;
+  const body = carried ? 0xd9b071 : 0xbf9a6e;
+  g.roundRect(p.x - r, p.y - r * 0.78, r * 2, r * 1.56, r * 0.25)
+    .fill({ color: body }).stroke({ color: 0x6f5a3c, width: r * 0.14 });
+  g.moveTo(p.x - r, p.y).lineTo(p.x + r, p.y).stroke({ color: 0x6f5a3c, width: r * 0.12, alpha: 0.7 });
+}
+
 export function dashed(g: Graphics, pts: Vec[], color: number, width: number, dash: number): void {
   let carry = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -270,7 +239,6 @@ export function dashed(g: Graphics, pts: Vec[], color: number, width: number, da
 
 export function dashedCircle(g: Graphics, cx: number, cy: number, r: number,
                              color: number, width: number, n: number): void {
-  /* pixi has no dash array; short arcs are cheaper than importing one */
   for (let i = 0; i < n; i++) {
     const a0 = i / n * G.TAU, a1 = a0 + (G.TAU / n) * 0.55;
     g.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r);
@@ -372,9 +340,7 @@ export function trail(layer: Layer, pts: Vec[], closed: boolean,
 }
 
 /* ---------- backdrop props ----------
-   The placeholder props were authored as SVG primitives; this is the adapter
-   that lets themes.ts stay DOM-free. Stage 6 replaces the lot with painted
-   sprites and this goes with them. */
+   TODO(stage 6): replaced wholesale by painted sprites. */
 export function painter(layer: Layer): Painter {
   const g = layer.g;
   const num = (v: unknown, d = 0) => (v === undefined ? d : Number(v));

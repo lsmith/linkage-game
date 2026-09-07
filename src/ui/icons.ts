@@ -1,9 +1,8 @@
-/* Little schematics of each mechanism, drawn rather than typed - the geometric
-   glyphs that would say the same thing are missing from half the fonts a
-   student's laptop will have, and render as tofu boxes.
+/* icons.ts - little SVG schematics of each mechanism.
 
-   These stay DOM SVG: they live in the panel, the map and the skill shelf,
-   never in the diorama. */
+   Drawn rather than typed: the geometric glyphs that would say the same thing
+   are missing from half the fonts a student's laptop will have, and render as
+   tofu boxes. */
 
 const NS = 'http://www.w3.org/2000/svg';
 

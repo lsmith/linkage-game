@@ -50,6 +50,7 @@ describe('skills fade', () => {
 describe('stamping a pattern down', () => {
   it('Parallelogram really makes a = c and b = d', () => {
     const L = LV.make('parallel', 3, 4242, []);
+    LV.assembleDefaults(L, 0.6);
     Skills.DEFS.parallel.apply(L);
     const d = G.dist(L.mech.A, L.mech.D!);
     expect(Math.abs(L.mech.a - L.mech.c!)).toBeLessThan(0.11);
@@ -58,18 +59,21 @@ describe('stamping a pattern down', () => {
 
   it('In-line Slider zeroes the offset', () => {
     const L = LV.make('slider', 3, 77, []);
+    LV.assembleDefaults(L, 0.6);
     Skills.DEFS.slider.apply(L);
     expect(Math.abs(L.mech.A.y - L.mech.e!)).toBeLessThan(0.11);
   });
 
   it('Crank-Rocker gets the driven bar all the way round', () => {
     const L = LV.make('grashof', 4, 991, []);
+    LV.assembleDefaults(L, 0.6);
     Skills.DEFS.grashof.apply(L);
     expect(LV.sweepOf(L, 360).full).toBe(true);
   });
 
   it('Level Wrist holds the hand flat', () => {
     const L = LV.make('wrist', 3, 313, []);
+    LV.assembleDefaults(L, 0.6);
     Skills.DEFS.wrist.apply(L);
     const r = LV.evaluate(L, LV.sweepOf(L, 360));
     expect(r.stats.tilt!, r.stats.tilt!.toFixed(2) + '°').toBeLessThan(0.6);

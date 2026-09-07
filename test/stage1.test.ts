@@ -81,6 +81,7 @@ describe('naming', () => {
   it('every entry the debrief links to exists, on every concept', () => {
     LV.CONCEPTS.forEach((c) => {
       const L = LV.make(c.key, 3, 909, LV.CONCEPTS.map((x) => x.key));
+      LV.restoreSolution(L);            /* the debrief only ever runs on a machine that won */
       const sw = LV.sweepOf(L, N);
       const res = LV.evaluate(L, sw);
       const i = sw.poses.findIndex(Boolean);
@@ -94,6 +95,7 @@ describe('naming', () => {
 
   it('live readouts never throw and never invent a number that is not there', () => {
     const L = LV.make('slider', 3, 31, LV.CONCEPTS.map((x) => x.key));
+    LV.restoreSolution(L);
     const sw = LV.sweepOf(L, N);
     const res = LV.evaluate(L, sw);
     const c: HB.Ctx = { L, sw, res, i: sw.poses.findIndex(Boolean) };
@@ -107,6 +109,7 @@ describe('naming', () => {
 
   it('the debrief quotes the player’s own numbers back at them', () => {
     const L = LV.make('grashof', 4, 4242, LV.CONCEPTS.map((x) => x.key));
+    LV.restoreSolution(L);
     const sw = LV.sweepOf(L, N);
     const res = LV.evaluate(L, sw);
     const d = HB.debrief({ L, sw, res, i: 0 });

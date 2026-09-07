@@ -1,9 +1,4 @@
-/* geom.ts - closed-form linkage math. No physics engine, no solver iteration.
-   Everything here is trig on circles and lines. Angles are radians, +y is up.
-
-   This is the ground truth for WHERE every joint is: v2 layers dynamics and
-   statics on top, but positions always come from here, exactly on the
-   mechanism's true path. */
+/* geom.ts - closed-form linkage math. No physics engine, no solver iteration. */
 
 export const TAU = Math.PI * 2;
 
@@ -45,16 +40,12 @@ export function ang(p: Vec): number { return Math.atan2(p.y, p.x); }
 export function polar(t: number, r: number): Vec { return V(Math.cos(t) * r, Math.sin(t) * r); }
 export function deg(t: number): number { return t * 180 / Math.PI; }
 
-/** wrap to (-PI, PI] */
 export function wrap(t: number): number {
   t = (t + Math.PI) % TAU;
   if (t < 0) t += TAU;
   return t - Math.PI;
 }
 
-/* Intersection of two circles, picking the solution on `sign` side of the
-   center line. null when the circles cannot reach each other - that is a
-   locked linkage, not an error. */
 export function circleCircle(c1: Vec, r1: number, c2: Vec, r2: number, sign: number): Vec | null {
   const dx = c2.x - c1.x, dy = c2.y - c1.y;
   const D = Math.hypot(dx, dy);
@@ -91,26 +82,20 @@ export function pose(m: Mech, theta: number): Pose | null {
   return m.kind === 'slider' ? slider(m, theta) : fourbar(m as FourbarMech, theta);
 }
 
-/** A point rigidly attached to the coupler link. */
 export function couplerPoint(p: { B: Vec; C?: Vec }, cp: CouplerPoint | null | undefined): Vec {
   if (!cp) return p.C as Vec;
   const base = ang(sub(p.C as Vec, p.B));
   return add(p.B, polar(base + cp.phi, cp.r));
 }
 
-/** Angle of the coupler link in world space - constant on a parallelogram. */
 export function couplerAngle(p: { B: Vec; C?: Vec }): number { return ang(sub(p.C as Vec, p.B)); }
 
-/* Transmission angle: the angle at C between coupler and rocker. Near 90 the
-   linkage pushes well; near 0 or 180 it binds. */
 export function transmission(p: FourbarPose): number {
   const u = ang(sub(p.B, p.C));
   const v = ang(sub(p.D, p.C));
   return Math.abs(wrap(u - v));
 }
 
-/* How close the crank and coupler are to collinear. 0 = dead point (toggle),
-   where the linkage cannot be back-driven and holds a load with no torque. */
 export function toggleDeviation(p: FourbarPose): number {
   const u = ang(sub(p.B, p.A));
   const v = ang(sub(p.C, p.B));
@@ -118,15 +103,10 @@ export function toggleDeviation(p: FourbarPose): number {
   return Math.min(k, Math.PI - k);
 }
 
-/* Mechanical advantage = |dTheta_in / dTheta_out|, from neighbouring sweep
-   samples. ponytail: numeric derivative rather than the closed form - exact
-   enough for a meter, and impossible to get algebraically wrong. */
+/* ponytail: numeric derivative off the sweep, not the closed form. */
 export function advantageAt(sw: Sweep<any>, i: number): number | null {
   const p0 = sw.poses[(i - 1 + sw.n) % sw.n], p2 = sw.poses[(i + 1) % sw.n];
   if (!p0 || !p2 || !sw.poses[i]) return null;
-  /* only a four-bar has an output link to take the ratio against - a slider
-     or a bare crank has no C and D, and reading them off would be undefined
-     dressed up as a number */
   if (!p0.C || !p0.D || !p2.C || !p2.D) return null;
   const dout = wrap(ang(sub(p2.C, p2.D)) - ang(sub(p0.C, p0.D)));
   const din = 2 * TAU / sw.n;
@@ -139,8 +119,6 @@ export interface Grashof {
   grashof: boolean; shortest: string; type: string;
 }
 
-/* Link order around the loop is ground - crank - coupler - rocker, and which
-   link is shortest decides the motion type once s + l < p + q holds. */
 export function grashof(m: FourbarMech): Grashof {
   const d = dist(m.A, m.D);
   const L = [
@@ -162,14 +140,6 @@ export function grashof(m: FourbarMech): Grashof {
 }
 
 /* Sample the whole input rotation.
-
-   A four-bar has two assembly branches, and picking by a fixed side of the
-   center line breaks at a change point - which is precisely the configuration
-   a parallelogram linkage sits in at both ends of its stroke. So: seed where
-   the two branches are furthest apart (least ambiguous), then walk the circle
-   choosing whichever solution continues the motion. Physically this is a
-   linkage that keeps its branch, which is what a real one with a hard stop
-   does. Without the stop it really can flip - that is the lesson, not a bug.
 
    ponytail: sampled, no closed-form limit solve. One code path covers
    full-rotation, rocking, and change-point linkages. */
@@ -199,7 +169,7 @@ export function sweep(m: Mech, n?: number): Sweep {
     both[i] = { B, s1, s2 };
     if (!s1 && !s2) { full = false; continue; }
     const gap = (s1 && s2) ? dist(s1, s2) : 0;
-    if (gap > bestGap) { bestGap = gap; seed = i; }
+    if (gap > bestGap + 1e-9) { bestGap = gap; seed = i; }
   }
   if (seed < 0) return { poses, n, full: false };
 
@@ -210,10 +180,6 @@ export function sweep(m: Mech, n?: number): Sweep {
     if (!e.s1 && !e.s2) { prev = prev2 = null; continue; }
     if (!e.s1 || !e.s2) C = (e.s1 || e.s2) as Vec;
     else if (!prev) {
-      /* Seed branch: "same side of the ground line as the crank pin" is a
-         stable, physical convention - it is the open (uncrossed) linkage, and
-         for a parallelogram it is the parallel assembly rather than the
-         antiparallel one. The rotating center line cannot express that. */
       const sb = side(e.B), s1s = side(e.s1), s2s = side(e.s2);
       if (Math.abs(sb) > 1e-6 && (s1s > 0) !== (s2s > 0)) {
         const want = fb.branch > 0 ? (sb > 0) : (sb <= 0);
@@ -232,8 +198,6 @@ export function sweep(m: Mech, n?: number): Sweep {
   return { poses, n, full };
 }
 
-/* Split a sweep into contiguous runs of indices where the linkage assembles.
-   When it never fails, one run covering the whole circle. */
 export function runs(sw: Sweep<any>): number[][] {
   const n = sw.n;
   let i: number;

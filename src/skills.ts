@@ -1,21 +1,14 @@
-/* skills.ts — what you can still do without thinking about it.
-
-   Build a pattern enough times and you get to stamp it down instead of
-   assembling it bar by bar. But a skill is a memory, not a trophy: its
-   strength decays on a forgetting curve, each successful recall makes the next
-   decay slower (spacing effect), and recalling something you had nearly
-   forgotten strengthens it more than drilling something already fresh.
-
-   Leaning on the shortcut barely counts as recall — so a skill you only ever
-   auto-apply will quietly fade until you have to build it by hand again. */
+/* skills.ts — patterns the player has built often enough to stamp down, and
+   the memory model that decides whether the stamp is still available.
+   test/skills.test.ts is the specification. */
 
 import * as G from './geom';
 import * as LV from './levels';
 import type { EditSpec, Level } from './levels';
 
 const DAY = 86400000;
-export const ACTIVE = 55;          /* strength at which the shortcut is available */
-export const RUSTY = 25;           /* below this it reads as nearly gone */
+export const ACTIVE = 55;
+export const RUSTY = 25;
 
 export interface SkillRec { reps: number; stab: number; last: number; peak: number; lapses: number; }
 export interface SkillState { skills: Record<string, SkillRec>; }
@@ -38,8 +31,6 @@ export function strength(key: string, now?: number): number {
 export function active(key: string): boolean { return !!DEFS[key] && strength(key) >= ACTIVE; }
 export function known(key: string): boolean { const k = rec(key); return !!(k && k.reps); }
 
-/* A successful build. `assisted` means the shortcut did the assembling, which
-   is barely practice at all. */
 export function record(key: string, stars: number, assisted?: boolean, now?: number):
     { gained: boolean; first: boolean } | null {
   if (!DEFS[key] || !S) return null;
@@ -49,7 +40,6 @@ export function record(key: string, stars: number, assisted?: boolean, now?: num
   const before = strength(key, now);
   const wasActive = before >= ACTIVE;
   const gain = assisted ? 0.22 : 1;
-  /* recalling something faded is worth more than drilling something fresh */
   const spacing = 1 + (1 - before / 100) * 0.85;
   k.stab = k.stab * (1 + 0.5 * gain * spacing * (0.55 + 0.2 * stars)) + 0.3 * gain;
   if (!wasActive && k.reps) k.lapses++;
@@ -59,7 +49,6 @@ export function record(key: string, stars: number, assisted?: boolean, now?: num
   return { gained: !wasActive && strength(key, now) >= ACTIVE && k.reps >= 2,
            first: k.reps === 1 };
 }
-/** days until this drops below the usable line */
 export function halfLife(key: string): number {
   const k = rec(key);
   if (!k || !k.reps) return 0;
@@ -83,8 +72,8 @@ function editable(L: Level, key: string): EditSpec | null {
   for (let i = 0; i < L.edit.length; i++) if (L.edit[i].key === key) return L.edit[i];
   return null;
 }
-/* Coarse grid search over one or two editable parameters, keeping the best
-   score. Cheap enough for a button press, nowhere near a solver. */
+/* ponytail: coarse grid search, not a solver - 15 steps per axis, at most two
+   axes. Upgrade to a real optimiser if a stamp ever has to hit a tolerance. */
 function scan(L: Level, keys: string[], score: (L: Level) => number | null, steps?: number): boolean {
   steps = steps || 15;
   const es: EditSpec[] = [];
@@ -124,10 +113,9 @@ export const DEFS: Record<string, SkillDef> = {
   grashof: {
     name: 'Crank-Rocker', icon: 'grashof',
     blurb: 'bars proportioned so the driven one turns right round',
-    fits: (L) => L.kind === 'fourbar' && !!(editable(L, 'a') || editable(L, 'c')),
+    fits: (L) => LV.wholeKind(L) === 'fourbar' && !!(editable(L, 'a') || editable(L, 'c')),
     apply: (L) => {
       const set = setter(L), d = G.dist(L.mech.A, L.mech.D!);
-      /* shortest link adjacent to ground, and s + l < p + q */
       set('a', Math.min(L.mech.b!, L.mech.c!, d) * 0.5);
       if (LV.sweepOf(L, 200).full) return true;
       return scan(L, ['a', 'c'], (LL) => (LV.sweepOf(LL, 160).full ? 1 : null), 13);
@@ -136,7 +124,7 @@ export const DEFS: Record<string, SkillDef> = {
   parallel: {
     name: 'Parallelogram', icon: 'parallel',
     blurb: 'opposite bars equal, so whatever it carries stays flat',
-    fits: (L) => L.kind === 'fourbar' && !!(editable(L, 'b') || editable(L, 'c')),
+    fits: (L) => LV.wholeKind(L) === 'fourbar' && !!(editable(L, 'b') || editable(L, 'c')),
     apply: (L) => {
       const set = setter(L), d = G.dist(L.mech.A, L.mech.D!);
       let ok = false;
@@ -150,7 +138,7 @@ export const DEFS: Record<string, SkillDef> = {
   slider: {
     name: 'In-line Slider', icon: 'slider',
     blurb: 'rail level with the pin, so the stroke is exactly twice the crank',
-    fits: (L) => L.kind === 'slider' && !!editable(L, 'e'),
+    fits: (L) => LV.wholeKind(L) === 'slider' && !!editable(L, 'e'),
     apply: (L) => setter(L)('e', L.mech.A.y),
   },
   wrist: {
@@ -167,7 +155,7 @@ export const DEFS: Record<string, SkillDef> = {
   toggle: {
     name: 'Over-centre', icon: 'toggle',
     blurb: 'parks the bars in line, where the load cannot push back',
-    fits: (L) => L.kind === 'fourbar' && !!(editable(L, 'b') || editable(L, 'c')),
+    fits: (L) => LV.wholeKind(L) === 'fourbar' && !!(editable(L, 'b') || editable(L, 'c')),
     apply: (L) => {
       let zone: LV.Goal | null = null;
       L.goals.forEach((g) => { if (g.t === 'hold') zone = g; });
@@ -191,7 +179,7 @@ export const DEFS: Record<string, SkillDef> = {
   trans: {
     name: 'Square Push', icon: 'trans',
     blurb: 'joint angles kept near square, where the force actually gets through',
-    fits: (L) => L.kind === 'fourbar' && !!(editable(L, 'b') || editable(L, 'c')),
+    fits: (L) => LV.wholeKind(L) === 'fourbar' && !!(editable(L, 'b') || editable(L, 'c')),
     apply: (L) => scan(L, ['c', 'b'], (LL) => {
       const sw = LV.sweepOf(LL, 160);
       let lo = 1e9, any = false;

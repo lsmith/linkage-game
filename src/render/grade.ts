@@ -1,10 +1,7 @@
-/* grade.ts — one pass over the whole stage that makes mixed-source art agree.
+/* grade.ts — one colour-grade pass over the whole stage.
 
-   Sprites from a generator, tileable textures from a photo library and vector
-   props drawn in code will never share a palette or a light. They do not have
-   to: everything lands in one world if one filter runs over all of it. Five
-   knobs, in the order they matter — split tone, contrast/saturation, vignette,
-   paper grain.
+   TODO(stage 6): nothing in the game imports this yet - only grade.html and
+   grade.demo.ts. Wire it into scene.init() when the painted art lands.
 
    ponytail: GLSL only, so this is the WebGL path. pixi's Application defaults
    to WebGL; add a gpuProgram here if the project ever asks for WebGPU. */
@@ -12,17 +9,12 @@
 import { Color, Filter, GlProgram, UniformGroup, defaultFilterVert } from 'pixi.js';
 
 export interface Grade {
-  /** how far towards the split tone — the whole painted read lives here */
   warmth: number;
   contrast: number;
   saturation: number;
-  /** corner falloff, 0 none, 1 corners to black */
   vignette: number;
-  /** paper tooth amplitude */
   grain: number;
-  /** tint the darks take. 0x808080 is neutral; cool violet reads as painted shadow */
   shadow: number;
-  /** tint the lights take. warm cream is the sun the scene never actually has */
   light: number;
 }
 
@@ -64,20 +56,17 @@ void main(void) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, uSaturation);
   c = (c - 0.5) * uContrast + 0.5;
-  /* split tone: darks take one tint, lights the other. mid-grey tints are a no-op */
   c = mix(c, c * mix(uShadow, uLight, l) * 2.0, uWarmth);
 
-  /* aspect-corrected so r is 0 at the centre and 1 in the corners on any window */
   vec2 asp = vec2(max(uCanvas.x / uCanvas.y, 1.0), max(uCanvas.y / uCanvas.x, 1.0));
   float r = length((vTextureCoord - 0.5) * asp) / (0.5 * length(asp));
   c *= mix(1.0, smoothstep(1.0, 0.35, r), uVignette);
 
-  /* static, screen-space, two octaves: paper tooth rather than film grain.
-     ponytail: a padded filter region shifts this a pixel or two off true
-     screen space. Invisible at this amplitude; pass uOutputFrame if it ever is not. */
+  /* ponytail: a padded filter region shifts this a pixel or two off true
+     screen space. Pass uOutputFrame if that ever becomes visible. */
   vec2 px = vTextureCoord * uCanvas;
   float n = hash(floor(px)) * 0.62 + hash(floor(px / 3.0) + 31.0) * 0.38 - 0.5;
-  c += n * uGrain * (0.4 + 0.6 * (1.0 - abs(l * 2.0 - 1.0)));   /* tooth reads in the midtones */
+  c += n * uGrain * (0.4 + 0.6 * (1.0 - abs(l * 2.0 - 1.0)));
 
   finalColor = vec4(clamp(c, 0.0, 1.0) * src.a, src.a);
 }
@@ -93,8 +82,6 @@ const TYPES: Record<string, 'f32' | 'vec2<f32>' | 'vec3<f32>'> = {
   uSaturation: 'f32', uVignette: 'f32', uGrain: 'f32', uCanvas: 'vec2<f32>',
 };
 
-/** knobs -> shader. Pure, so the one thing worth checking is checkable: a knob
-    that never reaches a uniform looks exactly like a knob with no effect. */
 export function uniformValues(g: Grade): Record<string, number | Float32Array> {
   return {
     uShadow: rgb(g.shadow), uLight: rgb(g.light),
@@ -122,7 +109,6 @@ export class GradeFilter extends Filter {
     return (this.resources.gradeUniforms as UniformGroup).uniforms as Record<string, number | Float32Array>;
   }
 
-  /** merge a partial set of knobs and push them at the shader */
   set(o: Partial<Grade>): this {
     Object.assign(this.grade, o);
     const u = this.u;
@@ -133,7 +119,6 @@ export class GradeFilter extends Filter {
     return this;
   }
 
-  /** css pixels: sets the grain scale and keeps the vignette round */
   resize(w: number, h: number): this {
     (this.u.uCanvas as Float32Array).set([w, h]);
     return this;

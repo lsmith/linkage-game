@@ -102,3 +102,32 @@ describe('slider-crank', () => {
     expect(s, s.toFixed(4)).toBeGreaterThan(6.0001);
   });
 });
+
+/* Every generator puts the two ground pivots at the same height, and that
+   makes the sweep's seed - the sample where the two assemblies are furthest
+   apart - land on an exact tie between +theta and -theta. Whichever of the
+   two wins decides which assembly the whole sweep tracks, so a difference in
+   the last bit of a coordinate used to flip the entire mechanism to its
+   mirror image. Found when snapping a length onto its own step grid changed
+   D.x by 2e-15 and moved the coupler path by fourteen units. */
+describe('the sweep picks an assembly, and keeps it', () => {
+  const mk = (dx: number): G.FourbarMech =>
+    ({ A: V(6, 4), D: V(dx, 4), a: 3.4, b: 12.8, c: 7.2, branch: 1 });
+  function worstGap(m1: G.FourbarMech, m2: G.FourbarMech) {
+    const s1 = G.sweep(m1, 480), s2 = G.sweep(m2, 480);
+    let worst = 0;
+    for (let i = 0; i < 480; i++) {
+      const p = s1.poses[i] as G.FourbarPose, q = s2.poses[i] as G.FourbarPose;
+      if (p && q) worst = Math.max(worst, G.dist(p.C, q.C));
+    }
+    return worst;
+  }
+  it('one ulp of ground length does not mirror the machine', () => {
+    const w = worstGap(mk(16.4), mk(16.400000000000002));
+    expect(w, w.toFixed(4) + ' apart').toBeLessThan(1e-6);
+  });
+  it('a real nudge still only moves it a little', () => {
+    const w = worstGap(mk(16.4), mk(16.41));
+    expect(w, w.toFixed(4) + ' apart').toBeLessThan(0.2);
+  });
+});

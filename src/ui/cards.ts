@@ -1,7 +1,5 @@
-/* cards.ts - the DOM for Stage 1's words: introduction cards, the debrief,
-   the Machinist's Handbook, and the hover/label overlay on the diorama.
-
-   Content lives in `src/handbook.ts`. This file only puts it on screen. */
+/* cards.ts - the DOM for introduction cards, the debrief, the Machinist's
+   Handbook, and the hover/label overlay. Content lives in `src/handbook.ts`. */
 
 import { icon, clear } from './icons';
 import * as HB from '../handbook';
@@ -9,10 +7,7 @@ import type { Part, Ctx } from '../handbook';
 
 const $ = (i: string) => document.getElementById(i)!;
 
-/* ---------------- introduction cards ----------------
-   One card, once, the first time a part type appears. Five seconds of reading
-   is the whole budget: a name, a sentence, and the thing highlighted on the
-   bench behind it. */
+/* ---------------- introduction cards ---------------- */
 
 let introQueue: Part[] = [];
 let introDone: (() => void) | null = null;
@@ -56,10 +51,7 @@ function nextIntro(): void {
   ok.focus();
 }
 
-/* ---------------- the debrief ----------------
-   Rendered into the side panel, not over the stage: the whole point is that
-   the player reads the sentence while looking at the labelled machine that
-   the sentence is about. */
+/* ---------------- the debrief ---------------- */
 
 export function renderDebrief(d: HB.Debrief, stars: number, onBook: (k: string) => void): void {
   const host = $('debrief');
@@ -162,7 +154,6 @@ function drawBook(): void {
     f.textContent = e.formula;
     pane.appendChild(f);
   }
-  /* live numbers only when there is a machine on the bench to read them off */
   const live = bookCtx && e.live ? e.live(bookCtx) : null;
   if (live) {
     const l = document.createElement('div');
@@ -188,10 +179,7 @@ function section(label: string, body: string, cls?: string): HTMLElement {
   return d;
 }
 
-/* ---------------- overlay labels on the diorama ----------------
-   DOM rather than pixi text: these are UI, they want the page's font and the
-   page's hinting, and the diorama is a painted scene that gains nothing from
-   carrying a font atlas. */
+/* ---------------- overlay labels on the diorama ---------------- */
 
 export interface Tag { x: number; y: number; text: string; sub?: string; lead?: boolean; }
 

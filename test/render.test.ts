@@ -82,6 +82,7 @@ describe('a bar is drawn where the solver says it is', () => {
      right place, so only closure catches them. */
   it('a four-bar closes: every bar ends where the next one begins', () => {
     const L = LV.make('grashof', 4, 4242, LV.CONCEPTS.map((c) => c.key));
+    LV.restoreSolution(L);                 /* the seam is in the assembled machine */
     const sw = LV.sweepOf(L, 120);
     let checked = 0;
     for (let i = 0; i < sw.n; i += 7) {

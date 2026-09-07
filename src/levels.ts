@@ -1,18 +1,18 @@
 /* levels.ts - concept generators.
 
    Every level is built backwards: make a mechanism that already satisfies the
-   goal, read the gates and zones off its real motion, then scramble the
-   parameters the player is allowed to touch. A generated level is therefore
-   always solvable, and the solution is always the thing the concept teaches. */
+   goal, read the journey off its real motion, then take the player's share of
+   the machine off it and into the tray. */
 
 import * as G from './geom';
+import * as B from './build';
 import type { FourbarMech, LoosePose, Sweep, Vec, Grashof, CouplerPoint } from './geom';
 
 const TAU = G.TAU, V = G.V, PI = Math.PI;
 const D2R = PI / 180, R2D = 180 / PI;
 
 export type Kind = 'crank' | 'chain' | 'fourbar' | 'slider';
-export type GoalKind = 'full' | 'gates' | 'level' | 'trans' | 'stroke' | 'rock' | 'hold' | 'inside' | 'outside';
+export type GoalKind = 'journey' | 'full' | 'gates' | 'level' | 'trans' | 'stroke' | 'rock' | 'hold' | 'inside' | 'outside';
 
 export interface Gate { x: number; y: number; r: number; hit?: boolean; }
 export interface Zone { x: number; y: number; r: number; }
@@ -60,6 +60,10 @@ export interface Level {
   closed?: { mech: LevelMech; cp: CouplerPoint };
   scripted?: string | null;
   solution?: Record<string, number>;
+  /** what the player has mounted, and what is still in the tray */
+  build?: B.Build;
+  /** the crank angle the solution was read at */
+  park?: number;
   concept: string;
   difficulty: number;
   seed: number;
@@ -136,7 +140,7 @@ export function tool(L: Level, p: Pose): Vec {
   return q;
 }
 /* A wrist driven off the coupler by a belt at ratio k - the FRC "virtual
-   four-bar". k = 0 keeps the platform at a fixed world angle.
+   four-bar".
    ponytail: a belt ratio, not a real second loop. A Watt six-bar buys nothing
    here that the ratio does not already teach. */
 export function platformAngle(L: Level, p: Pose): number {
@@ -155,6 +159,7 @@ export function poseOf(L: Level, theta: number): Pose | null {
 }
 export function sweepOf(L: Level, n?: number): Sweep<Pose> {
   n = n || 480;
+  if (L.build && !L.build.on.crank) return { poses: new Array(n).fill(null), n, full: false };
   if (L.kind === 'fourbar') return G.sweep(L.mech as any, n) as Sweep<Pose>;
   const poses: (Pose | null)[] = new Array(n);
   let full = true;
@@ -186,6 +191,39 @@ export function jointsOf(L: Level, p: Pose): Vec[] {
   return [p.A, p.B, p.C!, p.D!, tool(L, p)];
 }
 
+/* ---------- the journey ---------- */
+function journey(g: Goal, pts: Vec[], full: boolean): { ok: boolean; at: number | null } {
+  const zs = g.gates!;
+  if (!zs.length || !pts.length) return { ok: false, at: null };
+  const seq: number[] = [];
+  for (let i = 0; i < pts.length; i++) seq.push(i);
+  if (!full) for (let i = pts.length - 2; i > 0; i--) seq.push(i);
+
+  const hit = (i: number, k: number) => G.dist(pts[seq[i]], zs[k]) <= zs[k].r;
+  /* ponytail: assembly islands are concatenated, as the ring goal has always
+     done - one run per test is what Test mode observes anyway. */
+  const starts: number[] = [];
+  for (let s = 0; s < seq.length; s++)
+    if (hit(s, 0) && !hit((s - 1 + seq.length) % seq.length, 0)) starts.push(s);
+  if (!starts.length && hit(0, 0)) starts.push(0);
+
+  for (let si = 0; si < starts.length; si++) {
+    let k = 0;
+    for (let q = 0; q < seq.length; q++) {
+      const i = (starts[si] + q) % seq.length;
+      if (!hit(i, k)) continue;
+      if (++k === zs.length) return { ok: true, at: seq[i] };
+    }
+  }
+  return { ok: false, at: null };
+}
+
+export function advance(g: Goal, T: Vec, k: number): number {
+  const zs = g.gates!;
+  if (k < zs.length && G.dist(T, zs[k]) <= zs[k].r) { zs[k].hit = true; return k + 1; }
+  return k;
+}
+
 export function evaluate(L: Level, sw: Sweep<Pose>): Result {
   const n = sw.n;
   let i: number, p: Pose | null, all = true;
@@ -202,7 +240,19 @@ export function evaluate(L: Level, sw: Sweep<Pose>): Result {
     const g = L.goals[gi];
     let ok = false, k: number, label = '';
     g.at = null;
-    if (g.t === 'full') { ok = sw.full; label = 'crank turns all the way'; }
+    if (g.t === 'journey') {
+      for (k = 0; k < g.gates!.length; k++) {
+        const z = g.gates![k];
+        z.hit = false;
+        for (i = 0; i < pts.length; i++) if (G.dist(pts[i], z) <= z.r) { z.hit = true; break; }
+      }
+      const j = journey(g, pts, sw.full);
+      ok = j.ok; g.at = j.at === null ? null : idx[j.at];
+      const n = g.gates!.length - 2;
+      label = n <= 0 ? 'carry the load to the drop'
+        : 'carry the load to the drop, through ' + n + (n === 1 ? ' mark' : ' marks') + ' in order';
+    }
+    else if (g.t === 'full') { ok = sw.full; label = 'crank turns all the way'; }
     else if (g.t === 'gates') {
       ok = true;
       for (k = 0; k < g.gates!.length; k++) {
@@ -223,7 +273,7 @@ export function evaluate(L: Level, sw: Sweep<Pose>): Result {
     else if (g.t === 'rock') { ok = stats.rock !== null && stats.rock >= g.min!; label = 'output swings far enough'; }
     else if (g.t === 'hold') {
       for (i = 0; i < pts.length; i++)
-        if (G.dist(pts[i], g.zone!) <= g.zone!.r &&
+        if (live[i].C && G.dist(pts[i], g.zone!) <= g.zone!.r &&
             G.toggleDeviation(live[i] as any) * R2D <= g.tol!) { ok = true; g.at = idx[i]; break; }
       label = 'locks itself at the target';
     }
@@ -247,15 +297,7 @@ export function evaluate(L: Level, sw: Sweep<Pose>): Result {
   return { goals: res, solved: all, stats };
 }
 
-/* ---------- the observation window ----------
-   Stage 1's rule: a goal has to hold over a whole cycle of the machine's own
-   motion, never at an instant. So a test run tracks which samples of the
-   sweep have actually gone past, and is only judged once the machine has been
-   all the way round - or, for a rocker, all the way there and back.
-
-   Only the samples reachable from where the machine is parked count: a
-   linkage with two assembly islands can never visit the other one, and
-   waiting for it would hang the run. */
+/* ---------- the observation window ---------- */
 export interface Window { seen: Uint8Array; need: number; count: number; }
 
 export function windowAt(sw: Sweep<Pose>, start: number): Window {
@@ -264,20 +306,12 @@ export function windowAt(sw: Sweep<Pose>, start: number): Window {
   return w;
 }
 
-/** the samples the machine can actually move through from where it is parked */
 export function cycleOf(sw: Sweep<Pose>, start: number): number[] {
   const rs = G.runs(sw);
   for (let i = 0; i < rs.length; i++) if (rs[i].indexOf(start) >= 0) return rs[i];
   return rs[0] || [];
 }
 
-/* Step along that cycle, reversing at its ends.
-
-   The ends of the motion are the ends of the RUN, not samples 0 and n-1. A
-   rocker whose range straddles theta = 0 wraps through the top of the array,
-   and bouncing off the array's edge instead of the linkage's limit strands
-   half its travel - which reads as a mechanism that mysteriously refuses to
-   go where its own path says it can. */
 export function stepAlong(cycle: number[], full: boolean, i: number, dir: number, by: number):
     { i: number; dir: number } {
   const len = cycle.length;
@@ -314,10 +348,6 @@ function statsOf(L: Level, sw: Sweep<Pose>, pts: Vec[]): Stats {
   if (L.kind === 'fourbar') {
     s.grashof = G.grashof(L.mech as unknown as FourbarMech);
     let tl = 0, mt = 1e9, ma = 0, tg = 1e9, any = false;
-    /* Output swing has to be unwrapped: atan2 jumps at +-180, so a 20 degree
-       rock that happens to straddle the cut would otherwise read as 340. And
-       it is measured per continuous run - the swing of one uninterrupted
-       motion, not the spread across an assembly gap. */
     let prev: number | null = null, acc = 0, lo = 0, hi = 0, best = 0;
     for (i = 0; i < sw.n; i++) {
       p = sw.poses[i];
@@ -354,7 +384,6 @@ function statsOf(L: Level, sw: Sweep<Pose>, pts: Vec[]): Stats {
   return s;
 }
 
-/** Worst transmission angle over the arc the goals actually care about. */
 function minTransOf(L: Level, sw: Sweep<Pose>): number | null {
   let lo = 1e9;
   for (let i = 0; i < sw.n; i++) {
@@ -381,7 +410,7 @@ function gatesFromPath(L: Level, count: number, radius: number, g: Rng): Gate[] 
   return out;
 }
 
-/* ---------- generators. Each returns a SOLVED level. ---------- */
+/* ---------- generators ---------- */
 const TITLES: Record<string, string[]> = {
   crank: ['One Bar', 'Sweep', 'The Arc', 'First Pivot'],
   chain: ['Floppy', 'Two Bones', 'The Wobble'],
@@ -432,11 +461,6 @@ GEN.crank = function (g, d) {
 };
 
 GEN.chain = function (g, _d) {
-  /* The one hand-authored beat in the game. Two links, two degrees of freedom,
-     an elbow that will not sit still - so the tip never lands twice in the same
-     place. The ring is placed where the tip WOULD be if the elbow held, and the
-     closed version below is a real four-bar whose coupler point passes through
-     that exact ring. Closing the loop turns a scatter into a path. */
   const A = V(8, 5), a = 4, b = 3.4, th = 60 * D2R;
   const B = G.add(A, G.polar(th, a));
   const tip = G.add(B, G.polar(th, b));
@@ -475,7 +499,6 @@ GEN.fourbar = function (g, d) {
 };
 
 GEN.grashof = function (g, d) {
-  /* solution: a genuine crank-rocker, so s + l < p + q with the crank shortest */
   const gr = round(rr(g, 9, 12), 0.1);
   const a = round(rr(g, 1.8, 2.8), 0.1);
   const c = round(rr(g, 6, 8), 0.1);
@@ -596,7 +619,7 @@ GEN.wrist = function (g, d) {
   const b = round(rr(g, gr - a + 1, gr + a - 1), 0.1);
   const m: LevelMech = { A: V(6, 4), D: V(6 + gr, 4), a, b, c, branch: 1 };
   const L = base('fourbar', m, { r: round(rr(g, 3, 6), 0.1), phi: round(rr(g, -0.4, 0.4), 0.05) });
-  L.wrist = { k: 0, off: 0, L: 2.4 };   /* k = 0 -> hand holds a fixed world angle */
+  L.wrist = { k: 0, off: 0, L: 2.4 };
   L.arc = [-Math.min(50 + d * 15, 170) * D2R, Math.min(50 + d * 15, 170) * D2R];
   L.goals = [{ t: 'level', tol: Math.max(6 - d * 0.6, 1.5) },
              { t: 'gates', gates: gatesFromPath(L, 2, Math.max(1.2 - d * 0.08, 0.6), g)! }];
@@ -608,10 +631,6 @@ GEN.wrist = function (g, d) {
 };
 
 GEN.capstone = function (g, d) {
-  /* The frame perimeter is measured off the arm's own tucked-in pose, and the
-     reach requirement off its own furthest pose. Both constraints are then
-     true of the solution by construction - the player has to rediscover the
-     geometry that makes them true, not guess at numbers we invented. */
   const gr = round(rr(g, 6.5, 8.5), 0.1);
   const a = round(rr(g, 3.2, 4.4), 0.1);
   const m: LevelMech = { A: V(5, 2.5), D: V(5 + gr, 2.5), a, b: gr, c: a, branch: 1 };
@@ -712,71 +731,142 @@ function mixin(L: Level, d: number, unlocked: string[], g: Rng): void {
   }
 }
 
-/* ---------- scramble the editable parameters ----------
-   Random perturbation is not enough on its own: a coarse goal like "does it
-   spin all the way round" survives most random nudges, and the player is
-   handed a level that is already solved. So try random first, then fall back
-   to scanning a parameter's range for a value that provably breaks the goal
-   and is as far from the solution as the range allows. */
-function shuffle<T>(arr: T[], g: Rng): T[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(g() * (i + 1));
-    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+/* ---------- the journey ---------- */
+function journeyGoal(L: Level, d: number, g: Rng): void {
+  const wide = Math.max(1.2 - d * 0.08, 0.55);
+  for (let i = 0; i < L.goals.length; i++) {
+    const go = L.goals[i];
+    if (go.t !== 'gates') continue;
+    go.t = 'journey';
+    go.label = undefined;
+    if (go.gates!.length < 2) {
+      const zs = gatesFromPath(L, 2, go.gates![0] ? go.gates![0].r : wide, g);
+      if (zs) go.gates = zs;
+    }
+    return;
   }
-  return arr;
+  const zs = gatesFromPath(L, 2 + Math.floor(d / 3), wide, g);
+  if (zs) L.goals.unshift({ t: 'journey', gates: zs });
 }
-function viable(L: Level): Result | null {
-  const sw = sweepOf(L, 240);
-  let live = 0;
-  for (let i = 0; i < sw.n; i++) if (sw.poses[i]) live++;
-  if (live < sw.n * 0.35) return null;
-  return evaluate(L, sw);
+
+function journeyOf(L: Level): Goal | null {
+  for (let i = 0; i < L.goals.length; i++) if (L.goals[i].t === 'journey') return L.goals[i];
+  return null;
 }
-function restore(L: Level, sol: Record<string, number>): void {
-  for (const k in sol) if (Object.prototype.hasOwnProperty.call(sol, k)) setp(L, k, sol[k]);
+function sparePart(L: Level): string | null {
+  const b = L.build;
+  if (!b) return null;
+  const cp = L.cp, kind = L.kind;
+  let spare: string | null = null;
+  for (let i = 0; i < b.need.length && !spare; i++) {
+    const r = b.need[i];
+    b.on[r] = false;
+    if (r === 'carrier') L.cp = null;
+    L.kind = B.kindOf(L);
+    if (evaluate(L, sweepOf(L, 480)).solved) spare = r;
+    b.on[r] = true;
+    L.cp = cp;
+  }
+  L.kind = kind;
+  return spare;
 }
-function scramble(L: Level, d: number, g: Rng): void {
-  let i: number, e: EditSpec;
+function tightenJourney(L: Level): void {
+  const g = journeyOf(L);
+  if (!g || !g.gates) return;
+  for (let pass = 0; pass < 5; pass++) {
+    if (!sparePart(L)) return;
+    let shrank = false;
+    for (let k = 0; k < g.gates.length; k++) {
+      const z = g.gates[k];
+      if (z.r > 0.33) { z.r = Math.max(0.32, z.r * 0.68); shrank = true; }
+    }
+    if (!shrank) return;
+  }
+}
+
+/* ---------- what the player has to put back ---------- */
+function recordSolution(L: Level): void {
   const sol: Record<string, number> = {};
-  for (i = 0; i < L.edit.length; i++) sol[L.edit[i].key] = getp(L, L.edit[i].key);
+  for (let i = 0; i < L.edit.length; i++) {
+    const e = L.edit[i];
+    const v = Math.max(e.min, Math.min(e.max, round(getp(L, e.key), e.step)));
+    setp(L, e.key, v);
+    sol[e.key] = v;
+  }
   L.solution = sol;
+}
 
-  for (let attempt = 0; attempt < 40; attempt++) {
-    restore(L, sol);
-    const howMany = Math.min(L.edit.length, 1 + Math.floor(d / 2) + Math.floor(attempt / 10));
-    const want = 0.12 + Math.min(d, 6) * 0.06 + Math.floor(attempt / 10) * 0.1;
-    const order = shuffle(L.edit.slice(), g);
-    for (i = 0; i < howMany; i++) {
-      e = order[i];
-      const span = e.max - e.min;
-      let v: number, tries = 0;
-      do { v = round(rr(g, e.min, e.max), e.step); tries++; }
-      while (Math.abs(v - sol[e.key]) < span * want && tries < 40);
-      setp(L, e.key, Math.max(e.min, Math.min(e.max, v)));
-    }
-    const r = viable(L);
-    if (r && !r.solved) return;
+/** The world angle of the coupler on the assembled solution. */
+function couplerSag(L: Level): { ang: number; theta: number } {
+  const sw = sweepOf(L, 60);
+  for (let i = 0; i < sw.n; i++) {
+    const p = sw.poses[i];
+    if (!p) continue;
+    const far = p.C || p.S;
+    if (far) return { ang: G.ang(G.sub(far, p.B)), theta: i / sw.n * TAU };
   }
+  return { ang: 0, theta: 0 };
+}
 
-  /* directed break: walk each parameter across its range and keep the value
-     that fails the goal from furthest away. */
-  let best: { key: string; val: number; far: number } | null = null;
-  for (i = 0; i < L.edit.length; i++) {
-    e = L.edit[i];
-    const steps = Math.min(40, Math.max(8, Math.round((e.max - e.min) / e.step)));
-    for (let k = 0; k <= steps; k++) {
-      restore(L, sol);
-      const val = round(e.min + (e.max - e.min) * k / steps, e.step);
-      if (Math.abs(val - sol[e.key]) < 1e-9) continue;
-      setp(L, e.key, val);
-      const r2 = viable(L);
-      if (!r2 || r2.solved) continue;
-      const far = Math.abs(val - sol[e.key]) / (e.max - e.min);
-      if (!best || far > best.far) best = { key: e.key, val, far };
+/** what this level is a level ABOUT, whether or not it has been built yet */
+export function wholeKind(L: Level): Kind { return B.wholeKind(L); }
+
+/** Show the assembled solution for a moment; the returned thunk undoes it. */
+export function pushSolution(L: Level): () => void {
+  const kind = L.kind;
+  const cp = L.cp ? { r: L.cp.r, phi: L.cp.phi } : null;
+  const wrist = L.wrist ? { k: L.wrist.k, off: L.wrist.off, L: L.wrist.L } : null;
+  const mech = JSON.parse(JSON.stringify(L.mech)) as LevelMech;
+  const on = L.build ? Object.assign({}, L.build.on) : null;
+  const tray = L.build ? L.build.tray.slice() : null;
+  restoreSolution(L);
+  return () => {
+    L.kind = kind; L.cp = cp; L.wrist = wrist; L.mech = mech;
+    if (L.build && on && tray) { L.build.on = on; L.build.tray = tray; }
+  };
+}
+
+/* Mount everything still in the tray at the middle of its own ranges: a
+   machine of the right shape and nobody's answer. */
+export function assembleDefaults(L: Level, theta: number): boolean {
+  if (!L.build || !L.build.tray.length) return false;
+  const mid = (k: string, dflt: number) => {
+    for (let i = 0; i < L.edit.length; i++)
+      if (L.edit[i].key === k) return (L.edit[i].min + L.edit[i].max) / 2;
+    return dflt;
+  };
+  let moved = false;
+  for (let guard = 0; guard <= B.ROLES.length; guard++) {
+    let did = false;
+    for (let ri = 0; ri < B.ROLES.length && !did; ri++) {
+      const r = B.ROLES[ri];
+      if (L.build.tray.indexOf(r) < 0 || !B.ready(L, r)) continue;
+      const p = poseOf(L, theta);
+      let at: Vec;
+      if (r === 'crank') at = G.add(L.mech.A, G.polar(theta, mid('a', L.mech.a)));
+      else if (r === 'anchorD') at = V(mid('Dx', L.mech.A.x + 10), mid('Dy', L.mech.A.y));
+      else if (r === 'rail') at = V(L.mech.A.x, mid('e', L.mech.A.y));
+      else if (!p) continue;
+      else if (r === 'carrier') at = G.add(p.B, G.polar(L.mech.sag || 0, mid('cpr', 2)));
+      else at = G.add(p.B, G.polar(L.mech.sag || 0, mid('b', 6)));
+      if (B.place(L, r, at, p, setp).ok) { did = true; moved = true; }
     }
+    if (!did) break;
   }
-  restore(L, sol);
-  if (best) setp(L, best.key, best.val);
+  return moved;
+}
+
+/** Put the whole machine back. */
+export function restoreSolution(L: Level): void {
+  const sol = L.solution;
+  if (!sol) return;
+  if (L.build) {
+    L.build.need.forEach((r) => { L.build!.on[r] = true; });
+    L.build.tray.length = 0;
+    if (L.build.on.carrier && !L.cp) L.cp = { r: 0, phi: 0 };
+    L.kind = B.kindOf(L);
+  }
+  for (const k in sol) if (Object.prototype.hasOwnProperty.call(sol, k)) setp(L, k, sol[k]);
 }
 
 /* ---------- public builder ---------- */
@@ -793,23 +883,13 @@ export function make(key: string, difficulty: number, seed: number, unlocked?: s
   L.budget = Math.max(3, L.edit.length * 3 - Math.floor(d / 2));
   mixin(L, d, unlocked || [], g);
   if (L.scripted) return L;
-  scramble(L, d, g);
-  /* A generous ring can make a level unbreakable - every parameter still
-     threads it. Shrink the rings and re-scramble rather than shipping a level
-     that is already solved. */
-  for (let tries = 0; tries < 4; tries++) {
-    if (!evaluate(L, sweepOf(L, 240)).solved) break;
-    let shrank = false;
-    for (let gi = 0; gi < L.goals.length; gi++) {
-      const go = L.goals[gi];
-      if (go.t !== 'gates') continue;
-      for (let k = 0; k < go.gates!.length; k++)
-        if (go.gates![k].r > 0.36) { go.gates![k].r = Math.max(0.35, go.gates![k].r * 0.7); shrank = true; }
-    }
-    if (!shrank) break;
-    scramble(L, d, g);
-  }
-  if (evaluate(L, sweepOf(L, 240)).solved && (depth || 0) < 6)
-    return make(key, difficulty, (seed * 1103515245 + 12345) >>> 0, unlocked, (depth || 0) + 1);
+  B.plan(L, d, getp);
+  recordSolution(L);
+  const sg = couplerSag(L);
+  L.mech.sag = sg.ang;
+  L.park = sg.theta;
+  journeyGoal(L, d, g);
+  tightenJourney(L);
+  B.strip(L);
   return L;
 }

@@ -1,18 +1,9 @@
-/* game.ts - orchestration: modes, rendering, dragging, panel, progression.
-
-   Stage 1's spine is the mode machine. BUILD: parked, fully editable, the
-   crank scrubbed by hand, and no goal is ever judged - a lucky pose cannot
-   win. TEST: one explicit commit, editing locked, the machine driven, and the
-   goals judged only once a whole cycle has actually been observed. INSPECT:
-   frozen in the winning pose, parts labelled, and a debrief that explains
-   itself with the player's own numbers.
-
-   The rule this enforces everywhere: you never edit a machine while it is
-   moving. */
+/* game.ts - orchestration: modes, rendering, dragging, panel, progression. */
 
 import * as G from './geom';
 import * as LV from './levels';
 import type { EditSpec, Level } from './levels';
+import * as B from './build';
 import * as Themes from './themes';
 import type { Theme } from './themes';
 import * as Skills from './skills';
@@ -35,15 +26,12 @@ function levelOf(xp: number) { return Math.floor(Math.sqrt(xp / 50)) + 1; }
 function xpFor(l: number) { return 50 * (l - 1) * (l - 1); }
 
 /* ---------------- progression ---------------- */
-/* Concepts still unlock in ladder order - a four-bar is a four-bar wherever you
-   meet it - but where you meet them is now your choice on the map. */
 function unlocked(): string[] {
   const out = [LV.CONCEPTS[0].key];
   for (let i = 1; i < LV.CONCEPTS.length; i++) {
     if ((S.mastery[LV.CONCEPTS[i - 1].key] || 0) >= 2) out.push(LV.CONCEPTS[i].key);
     else break;
   }
-  /* anything a theme has already put in front of you counts as unlocked */
   Themes.LIST.forEach((th) => {
     if (!S.done[th.key] && !S.tp[th.key]) return;
     th.concepts.forEach((c) => { if (out.indexOf(c) < 0) out.push(c); });
@@ -74,7 +62,6 @@ export type Phase = 'build' | 'test' | 'inspect';
 interface StartOpts {
   seed?: number; theme?: string; seen?: number; mode?: string;
   quest?: Quest | null; review?: boolean;
-  /** this level's progression was already paid out - a replay must not pay twice */
   banked?: boolean;
 }
 interface Run {
@@ -86,13 +73,9 @@ interface Run {
   solved: boolean;
   phase: Phase;
   test: LV.Window | null;
-  /* the last run's verdict stands until the machine is changed - otherwise a
-     failed run tells you nothing about which goal it missed */
   judged: boolean;
   frames: number;
-  /** the samples the machine can move through from where it is parked */
   cycle: number[];
-  /** everything needed to build this exact level again */
   opts: StartOpts;
   banked: boolean;
   mode: string;
@@ -109,6 +92,9 @@ interface Run {
   gy: number;
   span: [number, number];
   drag: Grab | null;
+  arm: B.Role | null;
+  hover: G.Vec | null;
+  carry: number;
 }
 let cur: Run | null = null;
 
@@ -128,6 +114,7 @@ function startLevel(key: string, d: number, opts?: StartOpts): void {
     anim: { i: 0, dir: 1, play: false }, t0: Date.now(), t: 0,
     chain: { hist: [], closed: false, trails: [] }, deadline: null, stageNo: S.stage + 1,
     theme: th, usedSkill: false, gy: 0, span: [-20, 60], drag: null,
+    arm: null, hover: null, carry: 0,
   };
   applyPalette(th);
   if (cur.quest && cur.quest.mod === 'frugal') L.budget = Math.max(2, Math.ceil(L.budget / 2));
@@ -139,8 +126,6 @@ function startLevel(key: string, d: number, opts?: StartOpts): void {
   $('predict').className = 'predict hidden';
   Cards.clearDebrief();
   Cards.labels([]);
-  /* whatever this level puts in front of the player is now in the codex,
-     whether or not they open it */
   HB.entriesFor(L).forEach((k) => { S.book[k] = 1; });
   save(S);
   buildControls();
@@ -152,20 +137,12 @@ function startLevel(key: string, d: number, opts?: StartOpts): void {
   introduceParts();
 }
 
-/* Rebuild this exact level from its seed. Wanted in two situations: a machine
-   mangled past the point of understanding it, and a solved one the player
-   wants another go at. A replay of something already paid out is scored but
-   not banked again - otherwise Next is a lever you can pull for XP. */
 function replay(): void {
   const L = cur!.L;
   startLevel(L.concept, L.difficulty, { ...cur!.opts, banked: cur!.banked || cur!.solved });
 }
 
-/* ---------------- naming ----------------
-   v1 bet that a wordless game would teach the ideas anyway. It did not: the
-   owner played several levels and still could not say what a rocker was. So
-   every part type gets one card the first time it appears, and its name is
-   under the cursor forever after. */
+/* ---------------- naming ---------------- */
 const INTRO_CAP = 3;
 function introduceParts(): void {
   const fresh: HB.Part[] = [];
@@ -180,22 +157,18 @@ function introduceParts(): void {
   Cards.showIntros(fresh, () => { /* back to the bench */ });
 }
 
-/** which part types are on the bench in this level */
 function partKinds(): string[] {
   const L = cur!.L, out = ['crank', 'pin'];
-  if (L.kind === 'fourbar') out.push('coupler', 'rocker', 'ground');
-  if (L.kind === 'chain') out.push('coupler');
-  if (L.kind === 'slider') out.push('coupler', 'slider');
-  if (L.cp) out.push('tool');
+  const kind = B.wholeKind(L);
+  if (kind === 'fourbar') out.push('coupler', 'rocker', 'ground');
+  if (kind === 'chain') out.push('coupler');
+  if (kind === 'slider') out.push('coupler', 'slider');
+  if (L.cp || (L.build && L.build.need.indexOf('carrier') >= 0)) out.push('tool');
   if (L.wrist) out.push('wrist');
-  /* the driven bar is only a crank if it actually completes a turn - which is
-     exactly the distinction the cards exist to make */
-  if (!cur!.sw.full) out.push('rocker');
+  if (kind !== 'crank' && !cur!.sw.full) out.push('rocker');
   return out.filter((k, i) => out.indexOf(k) === i);
 }
 
-/* The palette is a lit sky, not a document theme, so it is CSS: two gradients
-   behind the canvas and one over it. */
 function applyPalette(t: Theme): void {
   const p = t.pal;
   $('sky').style.background = 'linear-gradient(to bottom,' + p.sky.join(',') + ')';
@@ -214,14 +187,8 @@ function fitView(): void {
     if (g.t === 'hold') { push({ x: g.zone!.x - g.zone!.r, y: g.zone!.y - g.zone!.r }); push({ x: g.zone!.x + g.zone!.r, y: g.zone!.y + g.zone!.r }); }
     if (g.box) { push({ x: g.box.x, y: g.box.y }); push({ x: g.box.x + g.box.w + (g.dist || 0) + 1, y: g.box.y + g.box.h }); }
   });
-  /* Include the solution's own extent so the camera does not lurch about while
-     the player searches. It reveals nothing - only how much room to leave. */
   [1, 0].forEach((useSol) => {
-    let saved: Record<string, number> | null = null;
-    if (useSol && L.solution) {
-      saved = {};
-      for (const kk in L.solution) { saved[kk] = LV.getp(L, kk); LV.setp(L, kk, L.solution[kk]); }
-    }
+    const undo = useSol && L.solution ? LV.pushSolution(L) : null;
     const sw = LV.sweepOf(L, 120);
     for (let i = 0; i < sw.n; i++) {
       const p = sw.poses[i];
@@ -229,7 +196,7 @@ function fitView(): void {
       const j = LV.jointsOf(L, p);
       for (let k = 0; k < j.length; k++) push(j[k]);
     }
-    if (saved) for (const kk in saved) LV.setp(L, kk, saved[kk]);
+    if (undo) undo();
   });
   if (!xs.length) return;
   const box = Scene.size();
@@ -243,8 +210,7 @@ function fitView(): void {
   const ty = box.h - pb - (H - (y1 - y0) * s) / 2 + y0 * s;
   Scene.setCamera(s, tx, ty);
   Scene.setGroundLine(cur!.gy);
-  /* turf the whole visible width - a meadow that stops mid-air reads as a bug */
-  cur!.span = [-tx / s - 4, (box.w - tx) / s + 4];
+  cur!.span =[-tx / s - 4, (box.w - tx) / s + 4];
   drawScenery();
 }
 
@@ -274,8 +240,6 @@ function rebuild(refit?: boolean): void {
   drawStatic();
   renderGoals();
   renderMeta();
-  /* Stage 1: nothing is judged here. Editing is exploration; the only thing
-     that can win a level is a completed run in Test mode. */
   if (!cur!.sw.poses[cur!.anim.i]) {
     for (let i = 0; i < N; i++) if (cur!.sw.poses[(cur!.anim.i + i) % N]) { cur!.anim.i = (cur!.anim.i + i) % N; break; }
   }
@@ -283,10 +247,7 @@ function rebuild(refit?: boolean): void {
   drawDynamic();
 }
 
-/* The bars are painted, not labelled: the driven one is terracotta, the coupler
-   is oak, the rocker is sage. The slider chips repeat those colours so a word
-   like "coupler" always has a thing attached to it. */
-const PAINT = { crank: 0xd07c63, coupler: 0xdcb075, rocker: 0x9ab98c, hand: 0xefdcb8 };
+const PAINT ={ crank: 0xd07c63, coupler: 0xdcb075, rocker: 0x9ab98c, hand: 0xefdcb8 };
 const CHIP: Record<string, string> = {
   a: '#c4705c', b: '#dcb075', c: '#8aa77e', Dx: '#c0b49d', Dy: '#c0b49d',
   Ay: '#c0b49d', e: '#c0b49d', cpr: '#ffc45e', cpphi: '#ffc45e',
@@ -333,8 +294,6 @@ function drawStatic(): void {
     toolPts((p) => LV.tool(L, p)).forEach((pts) => Scene.trail(lp, pts, cur!.sw.full, {}));
   }
 
-  /* The ghost is drawn at the pose that satisfies a goal - which is a large
-     part of the answer. It belongs to Inspect, not to the search. */
   if (cur!.judged)
     cur!.res.goals.forEach((_g, i) => {
       const go = L.goals[i];
@@ -352,6 +311,7 @@ function mech(layer: Scene.Layer, p: LV.Pose, ghost: boolean): void {
     if (!ghost) Scene.post(layer, p.A, cur!.gy);
     Scene.rod(layer, p.A, p.B, w, PAINT.crank, o);
     Scene.rod(layer, p.B, p.T!, w * 0.92, PAINT.coupler, o);
+    if (!ghost && B.has(L, 'anchorD') && L.mech.D) Scene.post(layer, L.mech.D, cur!.gy);
   } else if (L.kind === 'slider') {
     if (!ghost) {
       layer.g.roundRect(p.A.x - 24, L.mech.e! - 0.17, 60, 0.34, 0.17).fill({ color: 0xa89c86 });
@@ -400,27 +360,48 @@ function drawDynamic(t?: number): void {
   ($('crank') as HTMLInputElement).value = String(cur!.anim.i);
   $('crankVal').textContent = Math.round(cur!.anim.i / N * 360) + '°';
 
-  /* the rings light as they are threaded during a run, and stay lit with the
-     verdict until the machine is changed */
   const judging = cur!.judged || cur!.phase === 'test';
   L.goals.forEach((g) => {
     if (g.t === 'gates') g.gates!.forEach((z) => Scene.ring(lg, z, judging && !!z.hit, t!));
+    if (g.t === 'journey') {
+      const zs = g.gates!;
+      zs.forEach((z, k) => {
+        if (k === zs.length - 1) Scene.holdZone(lg, z, judging && !!z.hit);
+        else Scene.ring(lg, z, judging && !!z.hit, t!);
+      });
+      const at = loadAt(zs);
+      if (at) Scene.crate(lt, at, 0.3, cur!.carry > 0 && cur!.carry < zs.length);
+    }
     if (g.t === 'hold') Scene.holdZone(lg, g.zone!, judging && g.at !== null && g.at !== undefined);
   });
 
-  if (!p) { renderMath(); return; }
+  if (!p) {
+    Scene.post(ll, L.mech.A, cur!.gy);
+    if (B.has(L, 'anchorD') && L.mech.D) Scene.post(ll, L.mech.D, cur!.gy);
+    drawArmed(lb, null);
+    renderMath();
+    return;
+  }
 
   const js = LV.jointsOf(L, p);
   for (let i = 0; i < js.length - 1; i++) Scene.rodShadow(ls, js[i], js[i + 1], WBAR, cur!.gy);
   mech(ll, p, false);
   drawGrabs(lb, p);
+  drawArmed(lb, p);
   renderMath();
 }
 
 /* ---------------- direct manipulation ---------------- */
+const ROLE_OF_KEY: Record<string, B.Role> = {};
+(Object.keys(B.KEYS) as B.Role[]).forEach((r) => B.KEYS[r].forEach((k) => { ROLE_OF_KEY[k] = r; }));
+function mounted(key: string): boolean {
+  const r = ROLE_OF_KEY[key];
+  return !r || B.has(cur!.L, r);
+}
+
 function grabList(): Grab[] {
   const e: Record<string, EditSpec> = {}, out: Grab[] = [];
-  cur!.L.edit.forEach((x) => { e[x.key] = x; });
+  cur!.L.edit.forEach((x) => { if (mounted(x.key)) e[x.key] = x; });
   if (e.a) out.push({ id: 'a', at: 'B', tip: 'length of the driven bar' });
   if (e.b || e.c) out.push({ id: 'bc', at: 'C', tip: 'stretch the far joint' });
   if (e.Dx || e.Dy) out.push({ id: 'D', at: 'D', tip: 'move the far post' });
@@ -448,7 +429,23 @@ function drawGrabs(layer: Scene.Layer, p: LV.Pose): void {
     Scene.dashedCircle(layer.g, q.x, q.y, on ? 0.62 : 0.55, 0xfff3d2, on ? 0.13 : 0.09, 9);
   });
 }
-/** which handle is under the pointer, if any */
+function loadAt(zs: LV.Gate[]): G.Vec | null {
+  if (!zs.length) return null;
+  const k = cur!.carry;
+  if (k <= 0) return zs[0];
+  if (k >= zs.length) return zs[zs.length - 1];
+  const p = cur!.sw.poses[cur!.anim.i];
+  return p ? LV.tool(cur!.L, p) : zs[0];
+}
+
+function drawArmed(layer: Scene.Layer, p: LV.Pose | null): void {
+  const r = cur!.arm, m = cur!.hover;
+  if (!r || !m) return;
+  const from = B.site(cur!.L, r, p);
+  if (from) Scene.dashed(layer.g, [from, m], 0xfff3d2, 0.13, 0.36);
+  Scene.dashedCircle(layer.g, m.x, m.y, 0.42, 0xfff3d2, 0.13, 9);
+}
+
 function pickGrab(m: G.Vec): Grab | null {
   const p = cur!.sw.poses[cur!.anim.i];
   if (!p || cur!.phase !== 'build') return null;
@@ -489,12 +486,6 @@ function applyDrag(h: Grab, m: G.Vec): void {
   }
   rebuild(false);
 }
-/* The handles are redrawn every frame, so nothing under the pointer survives
-   to receive the second move event. Hit-test in world space on the stage and
-   track the drag on the window instead. */
-/* Build mode's hand: put the pointer anywhere on the bench and swing the
-   crank round with it. Slowly, backwards, held still - this is the exploring
-   that Test mode's one committed run pays off. */
 function scrubTo(theta: number): void {
   const want = ((Math.round(theta / TAU * N) % N) + N) % N;
   for (let k = 0; k < N; k++) {
@@ -502,18 +493,44 @@ function scrubTo(theta: number): void {
       const i = (want + d + N) % N;
       if (!cur!.sw.poses[i]) continue;
       cur!.anim.i = i;
-      /* a hand scrub can jump to the other assembly island, and the cycle the
-         test will observe is the one the machine is parked on */
       if (cur!.cycle.indexOf(i) < 0) cur!.cycle = LV.cycleOf(cur!.sw, i);
       return;
     }
   }
 }
+function armPart(r: B.Role): void {
+  cur!.arm = cur!.arm === r ? null : r;
+  buildTray();
+  drawDynamic();
+}
+function dropPart(m: G.Vec): void {
+  const L = cur!.L, r = cur!.arm!;
+  const res = B.place(L, r, m, cur!.sw.poses[cur!.anim.i], LV.setp);
+  cur!.arm = null;
+  if (!res.ok) { flash(res.why || 'not there', '#c25a45'); buildTray(); return; }
+  if (res.theta !== undefined) cur!.anim.i = ((Math.round(res.theta / TAU * N) % N) + N) % N;
+  cur!.edits++;
+  Cards.hideTip();
+  rebuild(true);
+  buildControls();
+  renderMeta();
+  introduceParts();
+}
+function takeOff(r: B.Role): void {
+  if (!B.remove(cur!.L, r, cur!.sw.poses[cur!.anim.i])) return;
+  cur!.arm = null;
+  cur!.edits++;
+  rebuild(true);
+  buildControls();
+  renderMeta();
+}
+
 function wireDragging(): void {
   const stage = $('stage');
   stage.addEventListener('pointerdown', (ev: PointerEvent) => {
     if (!cur || cur.phase !== 'build') return;
     const m = Scene.screenToWorld(ev.clientX, ev.clientY);
+    if (cur.arm) { ev.preventDefault(); return dropPart(m); }
     const h = pickGrab(m);
     if (!h) return scrubDrag(ev);
     ev.preventDefault();
@@ -537,22 +554,23 @@ function wireDragging(): void {
   stage.addEventListener('pointermove', (ev: PointerEvent) => {
     if (!cur || cur.drag) return;
     const r = stage.getBoundingClientRect();
+    if (cur.arm) {
+      cur.hover = Scene.screenToWorld(ev.clientX, ev.clientY);
+      drawDynamic();
+    }
     Scene.setParallax(((ev.clientX - r.left) / r.width - 0.5) * -0.9,
                       ((ev.clientY - r.top) / r.height - 0.5) * 0.5);
     const m = Scene.screenToWorld(ev.clientX, ev.clientY);
     stage.classList.toggle('grabbable', !!pickGrab(m));
-    /* hovering any part always shows its name - the promise Stage 1 makes is
-       that a new player can name everything on screen without being told */
     const p = cur.sw.poses[cur.anim.i];
     const near = p && cur.phase !== 'inspect' ? nearPart(m, p) : null;
     if (!near) return Cards.hideTip();
     const w = Scene.worldToScreen({ x: (near.P.x + near.Q.x) / 2, y: (near.P.y + near.Q.y) / 2 });
     Cards.tip(w.x, w.y, near.name, near.sub);
   });
-  stage.addEventListener('pointerleave', () => Cards.hideTip());
+  stage.addEventListener('pointerleave', () => { Cards.hideTip(); if (cur) cur.hover = null; });
 }
 
-/* the whole bench is the crank handle in Build mode */
 function scrubDrag(ev: PointerEvent): void {
   const stage = $('stage'), A = cur!.L.mech.A;
   const to = (e: PointerEvent) => {
@@ -574,11 +592,7 @@ function scrubDrag(ev: PointerEvent): void {
   window.addEventListener('pointercancel', up);
 }
 
-/* ---------------- parts, by name ----------------
-   One list of what is on the bench, used by three things: the hover label,
-   the Inspect-mode part labels, and the introduction cards. The driven bar is
-   only called a crank when it actually completes a revolution - that
-   distinction is the whole point of naming things. */
+/* ---------------- parts, by name ---------------- */
 interface PartSeg { key: string; name: string; sub: string; P: G.Vec; Q: G.Vec; }
 
 function nameOf(key: string): string { return HB.PARTS[key] ? HB.PARTS[key].name : key; }
@@ -588,7 +602,6 @@ function partSegs(p: LV.Pose): PartSeg[] {
   const L = cur!.L, out: PartSeg[] = [];
   const seg = (key: string, P: G.Vec, Q: G.Vec, nm?: string) =>
     out.push({ key, name: nm || nameOf(key), sub: hoverOf(key), P, Q });
-  /* driven bar: crank if it gets all the way round, rocker if it cannot */
   const driven = cur!.sw.full ? 'crank' : 'rocker';
   seg(driven, p.A, p.B, nameOf(driven));
   if (L.kind === 'chain') seg('coupler', p.B, p.T!);
@@ -597,7 +610,6 @@ function partSegs(p: LV.Pose): PartSeg[] {
     seg('slider', p.S!, p.S!);
   } else if (L.kind === 'fourbar') {
     seg('coupler', p.B, p.C!);
-    /* the output bar: a rocker unless it too turns right round */
     const rk = cur!.res.stats.rock;
     const outKey = rk !== null && rk >= 355 ? 'crank' : 'rocker';
     seg(outKey, p.C!, p.D!, nameOf(outKey));
@@ -611,7 +623,6 @@ function partSegs(p: LV.Pose): PartSeg[] {
   if (p.C) seg('pin', p.C, p.C);
   return out;
 }
-/** distance from a point to a part, treating zero-length parts as points */
 function nearPart(m: G.Vec, p: LV.Pose): PartSeg | null {
   let best: PartSeg | null = null, bd = 0.75;
   partSegs(p).forEach((s) => {
@@ -623,16 +634,11 @@ function nearPart(m: G.Vec, p: LV.Pose): PartSeg | null {
   });
   return best;
 }
-/** Inspect mode: name every part where it sits, in screen space */
 function drawLabels(): void {
   if (!cur || cur.phase !== 'inspect') return Cards.labels([]);
   const p = cur.sw.poses[cur.anim.i];
   if (!p) return Cards.labels([]);
   const segs = partSegs(p);
-  /* A folded mechanism puts several midpoints in nearly the same place, so a
-     label sitting exactly on its part names nothing. Push each one outward
-     from the middle of the machine - that fans them around the mechanism
-     instead of stacking them - then break whatever still collides. */
   const js = LV.jointsOf(cur.L, p);
   let cx = 0, cy = 0;
   js.forEach((j) => { const w = Scene.worldToScreen(j); cx += w.x; cy += w.y; });
@@ -641,7 +647,7 @@ function drawLabels(): void {
   const seen: Record<string, number> = {};
   const tags: Cards.Tag[] = [];
   segs.forEach((sg) => {
-    if (seen[sg.key]) return;      /* one "Pin joint" is a lesson, four is clutter */
+    if (seen[sg.key]) return;
     seen[sg.key] = 1;
     const w = Scene.worldToScreen({ x: (sg.P.x + sg.Q.x) / 2, y: (sg.P.y + sg.Q.y) / 2 });
     const dx = w.x - cx, dy = w.y - cy;
@@ -655,7 +661,7 @@ function drawLabels(): void {
     for (let k = 0; k < i; k++)
       if (Math.abs(t.x - tags[k].x) < 84 && Math.abs(t.y - tags[k].y) < 24) {
         t.y = tags[k].y + 24;
-        k = -1;                     /* the nudge can create a new collision */
+        k = -1;                     /* restart the scan */
       }
   });
   Cards.labels(tags);
@@ -679,14 +685,14 @@ function setPhase(ph: Phase): void {
   $('modehint').appendChild(sp);
   $('panel').classList.toggle('locked', ph !== 'build');
   L_setDisabled(ph !== 'build');
-  /* Inspect is a place to look from, not a cell: the same button walks back
-     to the bench with the machine intact, so the win can be taken apart. */
   const run = $('btnRun') as HTMLButtonElement;
   run.textContent = ph === 'test' ? 'Stop' : ph === 'inspect' ? 'Keep tinkering' : 'Run it';
   run.className = ph === 'build' ? 'go' : 'ghost';
   ($('crank') as HTMLInputElement).className = ph === 'test' ? 'hidden' : '';
   $('testbar').className = ph === 'test' ? 'testbar' : 'testbar hidden';
   ($('btnHint') as HTMLButtonElement).disabled = ph !== 'build' || !c.L.solution;
+  if (ph !== 'build') c.arm = null;
+  buildTray();
   Cards.hideTip();
   buildSkillBar();
   drawStatic();
@@ -697,19 +703,20 @@ function L_setDisabled(off: boolean): void {
   cur!.L.edit.forEach((e) => { if (e.input) e.input.disabled = off; });
 }
 
-/** Test mode: the level's power source drives it. Stage 2 replaces the
-    constant-speed auto-crank here with real dynamics and a real power source. */
+/* TODO(stage 2): replace the constant-speed auto-crank with real dynamics and
+   a real power source. */
 function runTest(): void {
   const c = cur!;
   if (c.phase === 'test') return stopTest('stopped');
   if (c.phase === 'inspect') return setPhase('build');
   if (c.L.scripted === 'chain') return runChain();
-  /* only the part of the cycle reachable from where the machine is parked -
-     a linkage with two assembly islands can never visit the other one */
+  const gap = B.why(c.L);
+  if (gap) { flash(gap, '#c25a45'); return; }
   const w = LV.windowAt(c.sw, c.anim.i);
   if (!w.need) { flash('it will not assemble', '#c25a45'); return; }
   c.test = w;
   c.frames = 0;
+  c.carry = 0;
   c.L.goals.forEach((g) => { if (g.gates) g.gates.forEach((z) => { z.hit = false; }); });
   setPhase('test');
 }
@@ -719,24 +726,17 @@ function stopTest(why: string): void {
   if (why) flash(why, '#8d7a58');
 }
 
-/** the rings light as the tool actually threads them, not when a slider moves */
 function scoreLive(): void {
   const L = cur!.L, p = cur!.sw.poses[cur!.anim.i];
   if (!p) return;
   const T = LV.tool(L, p);
   L.goals.forEach((g) => {
     if (!g.gates) return;
+    if (g.t === 'journey') { cur!.carry = LV.advance(g, T, cur!.carry); return; }
     g.gates.forEach((z) => { if (!z.hit && G.dist(T, z) <= z.r) z.hit = true; });
   });
 }
 
-/* The window is over when the machine has been all the way round - or all the
-   way there and back. Only then is the goal predicate asked, which is what
-   stops a lucky instant from counting as a solution. */
-/* Counted in frames, not seconds: the machine advances two samples a frame,
-   so a cycle takes need/2 of them however long the browser takes to draw
-   them. A wall clock would cut a run short the moment the tab went to the
-   background, and judge a machine that had barely moved. */
 function testDone(): boolean {
   return LV.windowFull(cur!.test!) || cur!.frames > cur!.test!.need + 200;
 }
@@ -751,11 +751,10 @@ function judge(): void {
   flash(missed === 1 ? 'one goal short' : missed + ' goals short', '#c25a45');
 }
 
-/* Freeze on the pose that made it work, name every part, and say why - with
-   the numbers the player chose, not a generic congratulation. */
 function enterInspect(): void {
   const c = cur!;
   c.judged = true;
+  c.L.goals.forEach((g) => { if (g.t === 'journey') c.carry = g.gates!.length; });
   let at: number | null = null;
   c.L.goals.forEach((g) => { if (at === null && g.at !== null && g.at !== undefined) at = g.at; });
   if (at !== null && c.sw.poses[at]) c.anim.i = at;
@@ -763,7 +762,6 @@ function enterInspect(): void {
   setPhase('inspect');
   drawDynamic();
   const d = HB.debrief(ctx());
-  /* what the debrief just taught is now something you have met */
   d.book.forEach((k) => { S.book[k] = 1; });
   save(S);
   Cards.renderDebrief(d, starsNow(), openBook);
@@ -779,17 +777,12 @@ function openBook(focus?: string): void {
 }
 
 /* ---------------- animation ---------------- */
-/* The loop runs whether or not the mechanism is moving - the rings bob and the
-   fireflies drift either way, and a still diorama looks broken. */
 let last = 0;
 let fitTo = '';
 function tick(): void {
   if (!cur) return;
   const t = performance.now();
   cur.t = t;
-  /* pixi resizes itself a frame after the layout does, and the first fit runs
-     before the canvas has a size at all - so watch the size rather than trying
-     to order the events */
   const box = Scene.size();
   const tag = box.w + 'x' + box.h;
   if (tag !== fitTo) { fitTo = tag; fitView(); drawStatic(); drawLabels(); }
@@ -815,40 +808,119 @@ function tick(): void {
 }
 
 /* ---------------- panel ---------------- */
+const TRAY_CHIP: Record<B.Role, string> = {
+  crank: '#c4705c', coupler: '#dcb075', rocker: '#8aa77e',
+  anchorD: '#c0b49d', rail: '#c0b49d', carrier: '#ffc45e',
+};
+function partName(r: B.Role): string {
+  const p = HB.PARTS[B.PART_OF[r]];
+  return p ? p.name : r;
+}
+
+function buildTray(): void {
+  const box = $('tray'), hint = $('trayhint'), L = cur!.L, b = L.build;
+  box.innerHTML = '';
+  if (!b || !b.tray.length) {
+    const e = document.createElement('span');
+    e.className = 'empty';
+    e.textContent = b ? 'Empty — every part is on the machine.' : 'No parts to fit here.';
+    box.appendChild(e);
+    hint.textContent = b ? (B.why(L) || 'It is whole. Run it.') : '';
+    return;
+  }
+  b.tray.forEach((r) => {
+    const btn = document.createElement('button');
+    const free = B.ready(L, r);
+    btn.className = 'traypart' + (cur!.arm === r ? ' armed' : '');
+    btn.disabled = !free || cur!.phase !== 'build';
+    const chip = document.createElement('i');
+    chip.className = 'chip'; chip.style.background = TRAY_CHIP[r];
+    const nm = document.createElement('span'); nm.textContent = partName(r);
+    btn.appendChild(chip); btn.appendChild(nm);
+    if (!free) {
+      const sm = document.createElement('small');
+      sm.textContent = 'nothing to hang it on yet';
+      btn.appendChild(sm);
+    }
+    btn.addEventListener('click', () => armPart(r));
+    box.appendChild(btn);
+  });
+  hint.textContent = cur!.arm
+    ? 'Now click on the workbench where ' + partName(cur!.arm).toLowerCase() + ' goes.'
+    : 'Take a part, then click where it goes.';
+}
+
+/* TODO(stage 4): figures move to Plan view and these sliders retire. */
+function ctl(box: HTMLElement, e: EditSpec): void {
+  const L = cur!.L;
+  const wrap = document.createElement('div'); wrap.className = 'ctl';
+  const lab = document.createElement('label');
+  const nm = document.createElement('span'); nm.className = 'nm';
+  const chip = document.createElement('i'); chip.className = 'chip';
+  chip.style.background = CHIP[e.key] || '#c0b49d';
+  const txt = document.createElement('span'); txt.textContent = e.label;
+  nm.appendChild(chip); nm.appendChild(txt);
+  const val = document.createElement('b'); val.textContent = fmt(LV.getp(L, e.key), e.step);
+  lab.appendChild(nm); lab.appendChild(val);
+  const inp = document.createElement('input');
+  inp.type = 'range';
+  inp.min = String(e.min); inp.max = String(e.max); inp.step = String(e.step);
+  inp.value = String(LV.getp(L, e.key));
+  inp.addEventListener('input', () => {
+    LV.setp(L, e.key, parseFloat(inp.value));
+    val.textContent = fmt(parseFloat(inp.value), e.step);
+    rebuild(false);
+  });
+  inp.addEventListener('change', () => { cur!.edits++; renderMeta(); });
+  wrap.appendChild(lab); wrap.appendChild(inp); box.appendChild(wrap);
+  e.el = wrap; e.input = inp; e.readout = val;
+}
+
 function buildControls(): void {
   const box = $('controls'), L = cur!.L;
   box.innerHTML = '';
+  buildTray();
   if (L.scripted === 'chain') return buildChain(box);
+
+  const groups: { r: B.Role | null; es: EditSpec[] }[] = [];
+  const find = (r: B.Role | null) => {
+    for (let i = 0; i < groups.length; i++) if (groups[i].r === r) return groups[i];
+    const g = { r, es: [] as EditSpec[] };
+    groups.push(g);
+    return g;
+  };
+  B.ROLES.forEach((r) => { if (B.has(L, r)) find(r); });
   L.edit.forEach((e) => {
-    const wrap = document.createElement('div'); wrap.className = 'ctl';
-    const lab = document.createElement('label');
-    const nm = document.createElement('span'); nm.className = 'nm';
-    const chip = document.createElement('i'); chip.className = 'chip';
-    chip.style.background = CHIP[e.key] || '#c0b49d';
-    const txt = document.createElement('span'); txt.textContent = e.label;
-    nm.appendChild(chip); nm.appendChild(txt);
-    const val = document.createElement('b'); val.textContent = fmt(LV.getp(L, e.key), e.step);
-    lab.appendChild(nm); lab.appendChild(val);
-    const inp = document.createElement('input');
-    inp.type = 'range';
-    inp.min = String(e.min); inp.max = String(e.max); inp.step = String(e.step);
-    inp.value = String(LV.getp(L, e.key));
-    inp.addEventListener('input', () => {
-      LV.setp(L, e.key, parseFloat(inp.value));
-      val.textContent = fmt(parseFloat(inp.value), e.step);
-      rebuild(false);
-    });
-    /* one drag = one edit, not one edit per pixel */
-    inp.addEventListener('change', () => { cur!.edits++; renderMeta(); });
-    wrap.appendChild(lab); wrap.appendChild(inp); box.appendChild(wrap);
-    e.el = wrap; e.input = inp; e.readout = val;
+    const r = ROLE_OF_KEY[e.key] || null;
+    if (r && !B.has(L, r)) return;
+    find(r).es.push(e);
   });
-  $('grabhint').className = L.edit.length ? 'grabhint' : 'grabhint hidden';
+
+  groups.forEach((gr) => {
+    const g = document.createElement('div'); g.className = 'partgroup';
+    const h = document.createElement('div'); h.className = 'ph';
+    if (gr.r) {
+      const chip = document.createElement('i');
+      chip.className = 'chip'; chip.style.background = TRAY_CHIP[gr.r];
+      h.appendChild(chip);
+    }
+    const t = document.createElement('span');
+    t.textContent = gr.r ? partName(gr.r) : 'The frame';
+    h.appendChild(t);
+    if (gr.r && !B.isFixed(L, gr.r)) {
+      const off = document.createElement('button');
+      off.textContent = 'take off';
+      const r = gr.r;
+      off.addEventListener('click', () => takeOff(r));
+      h.appendChild(off);
+    }
+    g.appendChild(h);
+    gr.es.forEach((e) => ctl(g, e));
+    box.appendChild(g);
+  });
+  $('grabhint').className = groups.length ? 'grabhint' : 'grabhint hidden';
 }
 
-/* Patterns you have built often enough to stamp down. Using one barely counts
-   as practice, so the shortcut quietly erodes the skill that granted it -
-   which is the honest behaviour, not a punishment. */
 function buildSkillBar(): void {
   const bar = $('skillbar'), L = cur!.L;
   bar.innerHTML = '';
@@ -867,15 +939,14 @@ function buildSkillBar(): void {
     sp.appendChild(sm);
     b.appendChild(sp);
     b.addEventListener('click', () => {
-      if (!d.apply(L)) { flash('no room for it here', '#c25a45'); return; }
+      const built = LV.assembleDefaults(L, cur!.anim.i / N * TAU);
+      if (!d.apply(L) && !built) { flash('no room for it here', '#c25a45'); return; }
       cur!.usedSkill = true;
       cur!.edits++;
-      L.edit.forEach((e) => {
-        if (e.input) { e.input.value = String(LV.getp(L, e.key)); e.readout!.textContent = fmt(LV.getp(L, e.key), e.step); }
-      });
       b.className = 'skillbtn spent';
       flash(d.name, '#b1811f');
       rebuild(false);
+      buildControls();
     });
     bar.appendChild(b);
   });
@@ -905,8 +976,6 @@ function runChain(): void {
   const L = cur!.L, c = cur!.chain;
   if (!c.closed) L.mech.sag = Math.PI / 3 + (Math.random() - 0.5) * 3.6;
   rebuild(false);
-  /* leave every run's path on screen: a spray of different arcs, then one
-     path once the loop is closed. That contrast is the lesson. */
   const pts: G.Vec[] = [];
   for (let i = 0; i < cur!.sw.n; i += 4) {
     const p = cur!.sw.poses[i];
@@ -922,16 +991,12 @@ function runChain(): void {
   let run = 0;
   for (let i = c.hist.length - 1; i >= 0 && c.hist[i]; i--) run++;
   drawStatic();
-  /* The loose chain is its own Test mode: every RUN is an explicit commit and
-     the goal is judged on the run, never on the sag slider. */
   if (run >= need) { S.mastery.chain = 2; enterInspect(); }
 }
 
 function renderGoals(): void {
   const ul = $('goals');
   ul.innerHTML = '';
-  /* In Build these are the brief, not a scoreboard. Ticking them off live is
-     exactly the thing that turned v1 into slider-mashing. */
   const judged = cur!.judged;
   cur!.res.goals.forEach((g) => {
     const li = document.createElement('li');
@@ -953,8 +1018,6 @@ function renderMath(): void {
   const want: Record<string, LV.Goal> = {};
   L.goals.forEach((g) => { want[g.t] = g; });
 
-  /* With the path hidden there has to be something to steer by, or the quest
-     is a lockout rather than a challenge: how far the worst ring still is. */
   if (cur!.quest && cur!.quest.mod === 'blind' && want.gates) {
     let worst = 0, worstR = 0;
     want.gates.gates!.forEach((z) => {
@@ -974,10 +1037,11 @@ function renderMath(): void {
       row('mobility', 3 * (links - 1) - 2 * joints, links === 3 ? 'warn' : 'good', '3(n−1)−2j');
     }
     if (k === 'lengths') {
+      const len = (key: string, v?: number) => (mounted(key) && v !== undefined ? v.toFixed(1) : '—');
       if (L.kind === 'fourbar')
-        row('a b c d', m.a.toFixed(1) + ' ' + m.b!.toFixed(1) + ' ' + m.c!.toFixed(1) + ' ' + G.dist(m.A, m.D!).toFixed(1));
-      else if (L.kind === 'slider') row('crank / rod', m.a.toFixed(1) + ' / ' + m.b!.toFixed(1));
-      else row('link', m.a.toFixed(1) + (m.b ? ' / ' + m.b.toFixed(1) : ''));
+        row('a b c d', len('a', m.a) + ' ' + len('b', m.b) + ' ' + len('c', m.c) + ' ' + G.dist(m.A, m.D!).toFixed(1));
+      else if (L.kind === 'slider') row('crank / rod', len('a', m.a) + ' / ' + len('b', m.b));
+      else row('link', len('a', m.a) + (B.has(L, 'coupler') && m.b ? ' / ' + len('b', m.b) : ''));
     }
     if (k === 'grashof' && st.grashof) {
       const gr = st.grashof;
@@ -992,9 +1056,6 @@ function renderMath(): void {
       const tol = want.level ? want.level.tol! : 1e9;
       row('worst tilt', st.tilt.toFixed(1) + '°', st.tilt <= tol ? 'good' : 'warn',
         tol < 1e9 ? '≤' + tol.toFixed(1) + '°' : '');
-      /* only worth showing where the player can actually reach a
-         parallelogram - otherwise it points at a solution that is not on
-         offer */
       const keys = L.edit.map((x) => x.key);
       if (L.kind === 'fourbar' && keys.indexOf('b') >= 0 && keys.indexOf('c') >= 0)
         row('|a−c| |b−d|', Math.abs(m.a - m.c!).toFixed(1) + '  ' + Math.abs(m.b! - G.dist(m.A, m.D!)).toFixed(1),
@@ -1175,7 +1236,6 @@ function advance(): void {
   if (cur!.quest) return showMap();
   campaign();
 }
-/* Finish a place and you go back to the valley to choose the next one. */
 function campaign(): void {
   const nx = nextInTheme();
   if (!nx) return showMap();
@@ -1229,6 +1289,16 @@ function wire(): void {
   $('btnHint').addEventListener('click', () => {
     const L = cur!.L;
     if (!L.solution) return;
+    if (L.build && L.build.tray.length) {
+      const r = B.hintPlace(L, LV.setp);
+      if (!r) return;
+      cur!.hints['part:' + r] = 1;
+      flash(partName(r) + ' goes here', '#b1811f');
+      rebuild(true);
+      buildControls();
+      renderMeta();
+      return;
+    }
     const cands = L.edit.filter((e) =>
       !cur!.hints[e.key] && Math.abs(LV.getp(L, e.key) - L.solution![e.key]) > e.step);
     if (!cands.length) return;

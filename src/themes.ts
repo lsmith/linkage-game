@@ -1,16 +1,10 @@
-/* themes.ts — where each linkage actually lives in the world.
-
-   A theme is a place, a palette, a backdrop prop, and the real-world framing
-   for its challenges. The mechanisms themselves come from levels.ts unchanged:
-   a four-bar in a puppet's jaw and a four-bar in a bird's knee are the same
-   four bars, and saying so is the point.
-
-   No DOM here: the props draw through a Painter the renderer supplies, so this
-   module is pure data plus logic and runs under vitest. */
+/* themes.ts — a place, a palette, a backdrop prop, and the real-world framing
+   for each theme's challenges. DOM-free: props draw through a Painter the
+   renderer supplies. */
 
 /** The renderer's drawing surface. `tag`/`attrs` are SVG-flavoured because the
-    placeholder props were authored that way; Stage 6 replaces the lot with
-    painted sprites, so it is not worth a richer vocabulary than that. */
+    placeholder props were authored that way.
+    TODO(stage 6): painted sprites replace the lot. */
 export interface Painter {
   draw(tag: string, attrs: Record<string, unknown>): void;
 }
